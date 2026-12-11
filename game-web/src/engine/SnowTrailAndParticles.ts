@@ -1,99 +1,62 @@
 import * as THREE from 'three';
-import { GraphicsPreset, WeatherType } from '../types/game';
+import { GraphicsPreset, TimeOfDay, WeatherType } from '../types/game';
 import { GRAPHICS_PRESETS } from '../data/catalog';
+import { AlpenTextureSuite, createAlpenTextureSuite } from './AlpenVfxAndPost';
 import { PhysicsState } from './PhysicsEngine';
 
 const TRAIL_SEGMENTS = 140;
-const SPRAY_COUNT = 240;
-const PLUME_COUNT = 160;
-const SNOWFALL_COUNT = 560;
+const SPRAY_COUNT = 260;
+const PLUME_COUNT = 180;
+const SNOWFALL_COUNT = 320;
 const STREAK_COUNT = 48;
-
-function createSnowflakeTexture(): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 64;
-  canvas.height = 64;
-  const ctx = canvas.getContext('2d');
-  if (ctx) {
-    const grad = ctx.createRadialGradient(32, 32, 1, 32, 32, 30);
-    grad.addColorStop(0.0, 'rgba(255, 255, 255, 1.0)');
-    grad.addColorStop(0.35, 'rgba(240, 248, 255, 0.85)');
-    grad.addColorStop(0.7, 'rgba(215, 236, 255, 0.28)');
-    grad.addColorStop(1.0, 'rgba(215, 236, 255, 0.0)');
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, 64, 64);
-  }
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
-
-function createPowderPuffTexture(): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 64;
-  canvas.height = 64;
-  const ctx = canvas.getContext('2d');
-  if (ctx) {
-    const puffs = [
-      [32, 32, 24, 0.48],
-      [23, 28, 17, 0.36],
-      [41, 29, 16, 0.34],
-      [27, 40, 16, 0.32],
-      [38, 39, 15, 0.30],
-    ];
-    for (const [cx, cy, r, alpha] of puffs) {
-      const grad = ctx.createRadialGradient(cx, cy, 1, cx, cy, r);
-      grad.addColorStop(0.0, `rgba(255, 255, 255, ${alpha})`);
-      grad.addColorStop(0.55, `rgba(235, 245, 255, ${alpha * 0.48})`);
-      grad.addColorStop(1.0, 'rgba(235, 245, 255, 0.0)');
-      ctx.fillStyle = grad;
-      ctx.beginPath();
-      ctx.arc(cx, cy, r, 0, Math.PI * 2);
-      ctx.fill();
-    }
-  }
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
 
 export class SnowTrailAndParticles {
   private scene: THREE.Scene;
 
-  private snowTex: THREE.CanvasTexture;
-  private puffTex: THREE.CanvasTexture;
+  private texSuite: AlpenTextureSuite;
+  private ownsTexSuite = false;
 
-  // Dual carved snow-trench ribbons (left & right ski/edge tracks)
+  // 1. 3-value carved snow-trench ribbons (left & right ski/edge tracks)
   private leftRibbonGeo: THREE.BufferGeometry;
   private rightRibbonGeo: THREE.BufferGeometry;
+  private ribbonMat: THREE.ShaderMaterial;
   private leftRibbon: THREE.Mesh;
   private rightRibbon: THREE.Mesh;
   private leftPts: THREE.Vector3[] = [];
   private rightPts: THREE.Vector3[] = [];
   private lastSamplePos = new THREE.Vector3(9999, 9999, 9999);
 
-  // Soft billowing powder plumes erupting off carving edges & landings
+  // 2. Top-lit directional volumetric powder rooster-tail plumes
   private plumeGeo: THREE.BufferGeometry;
+  private plumeMat: THREE.ShaderMaterial;
   private plumePoints: THREE.Points;
   private plumePos = new Float32Array(PLUME_COUNT * 3);
   private plumeVel = new Float32Array(PLUME_COUNT * 3);
   private plumeLife = new Float32Array(PLUME_COUNT);
+  private plumeScale = new Float32Array(PLUME_COUNT);
+  private plumeAlpha = new Float32Array(PLUME_COUNT);
+  private plumeMaxLife = new Float32Array(PLUME_COUNT);
   private plumeCursor = 0;
 
-  // Crisp ballistic snow/ice spray droplets
+  // 3. Ballistic snow clods + 4-point ice crystal glints
   private sprayGeo: THREE.BufferGeometry;
+  private sprayMat: THREE.ShaderMaterial;
   private sprayPoints: THREE.Points;
   private sprayPos = new Float32Array(SPRAY_COUNT * 3);
   private sprayVel = new Float32Array(SPRAY_COUNT * 3);
   private sprayLife = new Float32Array(SPRAY_COUNT);
+  private sprayScale = new Float32Array(SPRAY_COUNT);
+  private sprayAlpha = new Float32Array(SPRAY_COUNT);
+  private sprayKind = new Float32Array(SPRAY_COUNT);
   private sprayCursor = 0;
 
-  // Ambient soft snowfall
-  private snowGeo: THREE.BufferGeometry;
-  private snowPoints: THREE.Points;
+  // 4. Velocity-streaked 3D instanced snowfall quads (1 draw call!)
+  private snowMesh: THREE.InstancedMesh;
+  private snowMat: THREE.ShaderMaterial;
   private snowPos = new Float32Array(SNOWFALL_COUNT * 3);
+  private snowSeed = new Float32Array(SNOWFALL_COUNT);
 
-  // Peripheral speed streaks
+  // 5. Peripheral high-speed wind streaks
   private streakGeo: THREE.BufferGeometry;
   private streakLines: THREE.LineSegments;
   private streakPos = new Float32Array(STREAK_COUNT * 6);
@@ -101,93 +64,308 @@ export class SnowTrailAndParticles {
 
   private particleScale = 0.8;
   private weather: WeatherType;
+  private timeOfDay: TimeOfDay;
 
-  // Scratch vectors to avoid per-frame allocations
+  // Zero-alloc scratch vectors/matrices
   private tmpRight = new THREE.Vector3();
   private tmpFwd = new THREE.Vector3();
   private tmpBase = new THREE.Vector3();
   private tmpOffset = new THREE.Vector3();
+  private tmpCamDir = new THREE.Vector3();
+  private tmpRelVel = new THREE.Vector3();
+  private tmpUpVec = new THREE.Vector3();
+  private tmpRightVec = new THREE.Vector3();
+  private tmpMat = new THREE.Matrix4();
+  private tmpQuat = new THREE.Quaternion();
+  private tmpPosVec = new THREE.Vector3();
+  private tmpScaleVec = new THREE.Vector3();
 
-  constructor(scene: THREE.Scene, preset: GraphicsPreset, weather: WeatherType) {
+  constructor(
+    scene: THREE.Scene,
+    preset: GraphicsPreset,
+    weather: WeatherType,
+    timeOfDay: TimeOfDay = 'dia',
+    texSuite?: AlpenTextureSuite
+  ) {
     this.scene = scene;
     this.weather = weather;
+    this.timeOfDay = timeOfDay;
     this.particleScale = GRAPHICS_PRESETS[preset].particleScale;
 
-    this.snowTex = createSnowflakeTexture();
-    this.puffTex = createPowderPuffTexture();
+    if (texSuite) {
+      this.texSuite = texSuite;
+    } else {
+      this.texSuite = createAlpenTextureSuite(preset === 'baixo' || preset === 'potato');
+      this.ownsTexSuite = true;
+    }
 
-    // 1. Carved snow-trench ribbons
-    const ribbonMat = new THREE.MeshBasicMaterial({
-      color: 0xaad4f5,
+    // 1. 3-Value Carved Snow-Trench Ribbons
+    this.ribbonMat = new THREE.ShaderMaterial({
       transparent: true,
-      opacity: 0.48,
-      side: THREE.DoubleSide,
       depthWrite: false,
+      side: THREE.DoubleSide,
       polygonOffset: true,
-      polygonOffsetFactor: -1,
+      polygonOffsetFactor: -2,
+      uniforms: {
+        uGrooveColor: { value: new THREE.Color(0x6fa0d6) },
+        uLipColor: { value: new THREE.Color(0xf6faff) },
+        uRiderPos: { value: new THREE.Vector3() },
+        uForwardDir: { value: new THREE.Vector3(0, 0, -1) },
+        uNightMask: { value: 0 },
+      },
+      vertexShader: /* glsl */ `
+        varying vec2 vUv;
+        varying vec3 vWorldPos;
+        void main() {
+          vUv = uv;
+          vec4 wp = modelMatrix * vec4(position, 1.0);
+          vWorldPos = wp.xyz;
+          gl_Position = projectionMatrix * viewMatrix * wp;
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        uniform vec3 uGrooveColor;
+        uniform vec3 uLipColor;
+        uniform vec3 uRiderPos;
+        uniform vec3 uForwardDir;
+        uniform float uNightMask;
+        varying vec2 vUv;
+        varying vec3 vWorldPos;
+        void main() {
+          float distFromCenter = abs(vUv.y - 0.5) * 2.0; // 0 = groove center, 1 = outer lip
+          float innerGroove = 1.0 - smoothstep(0.15, 0.55, distFromCenter);
+          float lipBand = smoothstep(0.45, 0.72, distFromCenter) * (1.0 - smoothstep(0.75, 1.0, distFromCenter));
+          float edgeFade = 1.0 - smoothstep(0.82, 1.0, distFromCenter);
+          float ageFade = smoothstep(0.0, 0.28, vUv.x);
+
+          vec3 col = mix(uGrooveColor, uLipColor, clamp(lipBand * 0.95 + 0.12, 0.0, 1.0));
+          float alpha = (innerGroove * 0.56 + lipBand * 0.42) * edgeFade * ageFade;
+
+          if (uNightMask > 0.5) {
+            vec3 toFrag = normalize(vWorldPos - uRiderPos + vec3(1e-5));
+            float cone = smoothstep(0.55, 0.92, dot(toFrag, normalize(uForwardDir + vec3(1e-5))));
+            float distAtten = 1.0 - smoothstep(8.0, 58.0, length(vWorldPos - uRiderPos));
+            float light = 0.08 + cone * distAtten * 0.92;
+            col *= light;
+            alpha *= (0.35 + light * 0.65);
+          }
+
+          if (alpha < 0.01) discard;
+          gl_FragColor = vec4(col, alpha);
+        }
+      `,
     });
+
     this.leftRibbonGeo = this.createRibbonGeometry();
     this.rightRibbonGeo = this.createRibbonGeometry();
-    this.leftRibbon = new THREE.Mesh(this.leftRibbonGeo, ribbonMat);
-    this.rightRibbon = new THREE.Mesh(this.rightRibbonGeo, ribbonMat);
+    this.leftRibbon = new THREE.Mesh(this.leftRibbonGeo, this.ribbonMat);
+    this.rightRibbon = new THREE.Mesh(this.rightRibbonGeo, this.ribbonMat);
     this.leftRibbon.frustumCulled = false;
     this.rightRibbon.frustumCulled = false;
     this.scene.add(this.leftRibbon, this.rightRibbon);
 
-    // 2. Soft Powder Plume Billows
+    // 2. Top-Lit Directional Volumetric Powder Rooster-Tail Billows
     this.plumePos.fill(-99999);
     this.plumeGeo = new THREE.BufferGeometry();
     this.plumeGeo.setAttribute('position', new THREE.BufferAttribute(this.plumePos, 3));
-    const plumeMat = new THREE.PointsMaterial({
-      map: this.puffTex,
-      color: 0xf8fbff,
-      size: 1.45,
+    this.plumeGeo.setAttribute('aScale', new THREE.BufferAttribute(this.plumeScale, 1));
+    this.plumeGeo.setAttribute('aAlpha', new THREE.BufferAttribute(this.plumeAlpha, 1));
+
+    this.plumeMat = new THREE.ShaderMaterial({
       transparent: true,
-      opacity: 0.44,
       depthWrite: false,
-      alphaTest: 0.01,
+      uniforms: {
+        uPuffTex: { value: this.texSuite.powderPuffTex },
+        uShadowColor: { value: new THREE.Color(0xdbeafe) },
+        uLitColor: { value: new THREE.Color(0xffffff) },
+        uRiderPos: { value: new THREE.Vector3() },
+        uForwardDir: { value: new THREE.Vector3(0, 0, -1) },
+        uNightMask: { value: 0 },
+      },
+      vertexShader: /* glsl */ `
+        attribute float aScale;
+        attribute float aAlpha;
+        varying float vAlpha;
+        varying vec3 vWorldPos;
+        void main() {
+          vAlpha = aAlpha;
+          vec4 wp = modelMatrix * vec4(position, 1.0);
+          vWorldPos = wp.xyz;
+          vec4 mv = viewMatrix * wp;
+          gl_Position = projectionMatrix * mv;
+          gl_PointSize = clamp(aScale * (210.0 / max(1.0, -mv.z)), 2.0, 44.0);
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        uniform sampler2D uPuffTex;
+        uniform vec3 uShadowColor;
+        uniform vec3 uLitColor;
+        uniform vec3 uRiderPos;
+        uniform vec3 uForwardDir;
+        uniform float uNightMask;
+        varying float vAlpha;
+        varying vec3 vWorldPos;
+        void main() {
+          vec4 p = texture2D(uPuffTex, gl_PointCoord);
+          float alpha = p.a * vAlpha * 0.48;
+          vec3 col = mix(uShadowColor, uLitColor, p.r);
+
+          if (uNightMask > 0.5) {
+            vec3 toPuff = normalize(vWorldPos - uRiderPos + vec3(1e-5));
+            float cone = smoothstep(0.50, 0.90, dot(toPuff, normalize(uForwardDir + vec3(1e-5))));
+            float distAtten = 1.0 - smoothstep(6.0, 52.0, length(vWorldPos - uRiderPos));
+            float beam = 0.06 + cone * distAtten * 1.1;
+            col *= beam;
+            alpha *= (0.28 + cone * distAtten * 0.72);
+          }
+
+          if (alpha < 0.015) discard;
+          gl_FragColor = vec4(col, alpha);
+        }
+      `,
     });
-    this.plumePoints = new THREE.Points(this.plumeGeo, plumeMat);
+    this.plumePoints = new THREE.Points(this.plumeGeo, this.plumeMat);
     this.plumePoints.frustumCulled = false;
     this.scene.add(this.plumePoints);
 
-    // 3. Ballistic Snow & Ice Spray Droplets
+    // 3. Ballistic Snow Clods + 4-Point Ice Crystal Glints
     this.sprayPos.fill(-99999);
     this.sprayGeo = new THREE.BufferGeometry();
     this.sprayGeo.setAttribute('position', new THREE.BufferAttribute(this.sprayPos, 3));
-    const sprayMat = new THREE.PointsMaterial({
-      map: this.snowTex,
-      color: 0xffffff,
-      size: 0.34,
+    this.sprayGeo.setAttribute('aScale', new THREE.BufferAttribute(this.sprayScale, 1));
+    this.sprayGeo.setAttribute('aAlpha', new THREE.BufferAttribute(this.sprayAlpha, 1));
+    this.sprayGeo.setAttribute('aKind', new THREE.BufferAttribute(this.sprayKind, 1));
+
+    this.sprayMat = new THREE.ShaderMaterial({
       transparent: true,
-      opacity: 0.88,
       depthWrite: false,
-      alphaTest: 0.02,
+      uniforms: {
+        uPuffTex: { value: this.texSuite.powderPuffTex },
+        uGlintTex: { value: this.texSuite.iceGlintTex },
+        uBaseColor: { value: new THREE.Color(0xf8fbff) },
+        uGlintColor: { value: new THREE.Color(0xdbf3ff) },
+        uRiderPos: { value: new THREE.Vector3() },
+        uForwardDir: { value: new THREE.Vector3(0, 0, -1) },
+        uNightMask: { value: 0 },
+      },
+      vertexShader: /* glsl */ `
+        attribute float aScale;
+        attribute float aAlpha;
+        attribute float aKind;
+        varying float vAlpha;
+        varying float vKind;
+        varying vec3 vWorldPos;
+        void main() {
+          vAlpha = aAlpha;
+          vKind = aKind;
+          vec4 wp = modelMatrix * vec4(position, 1.0);
+          vWorldPos = wp.xyz;
+          vec4 mv = viewMatrix * wp;
+          gl_Position = projectionMatrix * mv;
+          gl_PointSize = clamp(aScale * (190.0 / max(1.0, -mv.z)), 1.5, 22.0);
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        uniform sampler2D uPuffTex;
+        uniform sampler2D uGlintTex;
+        uniform vec3 uBaseColor;
+        uniform vec3 uGlintColor;
+        uniform vec3 uRiderPos;
+        uniform vec3 uForwardDir;
+        uniform float uNightMask;
+        varying float vAlpha;
+        varying float vKind;
+        varying vec3 vWorldPos;
+        void main() {
+          vec4 sampleClump = texture2D(uPuffTex, gl_PointCoord);
+          vec4 sampleGlint = texture2D(uGlintTex, gl_PointCoord);
+          float isGlint = step(0.55, vKind);
+          float shape = mix(sampleClump.a, sampleGlint.a, isGlint);
+          vec3 col = mix(uBaseColor * (0.75 + sampleClump.r * 0.35), uGlintColor * 1.18, isGlint);
+
+          float alpha = shape * vAlpha;
+          if (uNightMask > 0.5) {
+            vec3 toPt = normalize(vWorldPos - uRiderPos + vec3(1e-5));
+            float cone = smoothstep(0.45, 0.90, dot(toPt, normalize(uForwardDir + vec3(1e-5))));
+            float distAtten = 1.0 - smoothstep(4.0, 46.0, length(vWorldPos - uRiderPos));
+            float beam = 0.08 + cone * distAtten * 1.15;
+            col *= beam;
+            alpha *= (0.3 + cone * distAtten * 0.7);
+          }
+
+          if (alpha < 0.015) discard;
+          gl_FragColor = vec4(col, alpha);
+        }
+      `,
     });
-    this.sprayPoints = new THREE.Points(this.sprayGeo, sprayMat);
+    this.sprayPoints = new THREE.Points(this.sprayGeo, this.sprayMat);
     this.sprayPoints.frustumCulled = false;
     this.scene.add(this.sprayPoints);
 
-    // 4. Soft Circular Snowfall Volume
+    // 4. Velocity-Streaked 3D Snowfall Quads (1 draw call!)
     for (let i = 0; i < SNOWFALL_COUNT; i++) {
-      this.snowPos[i * 3] = (Math.random() - 0.5) * 90;
-      this.snowPos[i * 3 + 1] = Math.random() * 35;
-      this.snowPos[i * 3 + 2] = (Math.random() - 0.5) * 90;
+      this.snowPos[i * 3] = (Math.random() - 0.5) * 76;
+      this.snowPos[i * 3 + 1] = Math.random() * 28 - 4;
+      this.snowPos[i * 3 + 2] = (Math.random() - 0.5) * 76;
+      this.snowSeed[i] = 0.65 + Math.random() * 0.7;
     }
-    this.snowGeo = new THREE.BufferGeometry();
-    this.snowGeo.setAttribute('position', new THREE.BufferAttribute(this.snowPos, 3));
-    const snowMat = new THREE.PointsMaterial({
-      map: this.snowTex,
-      color: 0xf1f7ff,
-      size: weather === 'nevasca' ? 0.38 : 0.20,
+    const flakeGeo = new THREE.PlaneGeometry(1, 1);
+    this.snowMat = new THREE.ShaderMaterial({
       transparent: true,
-      opacity: weather === 'nevasca' ? 0.82 : weather === 'neve-firme' ? 0.32 : 0.16,
       depthWrite: false,
-      alphaTest: 0.01,
+      side: THREE.DoubleSide,
+      uniforms: {
+        uColor: { value: new THREE.Color(0xf4f8ff) },
+        uOpacity: { value: 0.25 },
+        uRiderPos: { value: new THREE.Vector3() },
+        uForwardDir: { value: new THREE.Vector3(0, 0, -1) },
+        uNightMask: { value: 0 },
+      },
+      vertexShader: /* glsl */ `
+        varying vec2 vUv;
+        varying vec3 vWorldPos;
+        void main() {
+          vUv = uv;
+          #ifdef USE_INSTANCING
+            vec4 wp = modelMatrix * instanceMatrix * vec4(position, 1.0);
+          #else
+            vec4 wp = modelMatrix * vec4(position, 1.0);
+          #endif
+          vWorldPos = wp.xyz;
+          gl_Position = projectionMatrix * viewMatrix * wp;
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        uniform vec3 uColor;
+        uniform float uOpacity;
+        uniform vec3 uRiderPos;
+        uniform vec3 uForwardDir;
+        uniform float uNightMask;
+        varying vec2 vUv;
+        varying vec3 vWorldPos;
+        void main() {
+          vec2 p = vUv * 2.0 - 1.0;
+          float r2 = dot(p, p);
+          float alpha = exp(-r2 * 3.6) * max(0.0, 1.0 - r2) * uOpacity;
+          vec3 col = uColor;
+
+          if (uNightMask > 0.5) {
+            vec3 toFlake = normalize(vWorldPos - uRiderPos + vec3(1e-5));
+            float cone = smoothstep(0.45, 0.90, dot(toFlake, normalize(uForwardDir + vec3(1e-5))));
+            float distAtten = 1.0 - smoothstep(4.0, 44.0, length(vWorldPos - uRiderPos));
+            float beamGlow = 0.14 + cone * distAtten * 1.45;
+            col *= beamGlow;
+            alpha *= (0.35 + cone * distAtten * 0.85);
+          }
+
+          if (alpha < 0.01) discard;
+          gl_FragColor = vec4(col, alpha);
+        }
+      `,
     });
-    this.snowPoints = new THREE.Points(this.snowGeo, snowMat);
-    this.snowPoints.frustumCulled = false;
-    this.scene.add(this.snowPoints);
+    this.snowMesh = new THREE.InstancedMesh(flakeGeo, this.snowMat, SNOWFALL_COUNT);
+    this.snowMesh.frustumCulled = false;
+    this.scene.add(this.snowMesh);
 
     // 5. Peripheral speed streaks
     for (let i = 0; i < STREAK_COUNT; i++) {
@@ -208,11 +386,16 @@ export class SnowTrailAndParticles {
     this.streakLines = new THREE.LineSegments(this.streakGeo, streakMat);
     this.streakLines.frustumCulled = false;
     this.scene.add(this.streakLines);
+
+    this.setWeather(weather);
+    this.setTimeOfDay(timeOfDay);
+    this.applyGraphics(preset);
   }
 
   private createRibbonGeometry(): THREE.BufferGeometry {
     const geo = new THREE.BufferGeometry();
     const verts = new Float32Array(TRAIL_SEGMENTS * 2 * 3);
+    const uvs = new Float32Array(TRAIL_SEGMENTS * 2 * 2);
     const indices: number[] = [];
     for (let i = 0; i < TRAIL_SEGMENTS - 1; i++) {
       const a = i * 2;
@@ -221,23 +404,73 @@ export class SnowTrailAndParticles {
       const d = a + 3;
       indices.push(a, c, b, b, c, d);
     }
+    for (let i = 0; i < TRAIL_SEGMENTS; i++) {
+      const u = i / (TRAIL_SEGMENTS - 1);
+      uvs[i * 4] = u;
+      uvs[i * 4 + 1] = 0;
+      uvs[i * 4 + 2] = u;
+      uvs[i * 4 + 3] = 1;
+    }
     geo.setAttribute('position', new THREE.BufferAttribute(verts, 3));
+    geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
     geo.setIndex(indices);
     return geo;
   }
 
   applyGraphics(preset: GraphicsPreset): void {
     this.particleScale = GRAPHICS_PRESETS[preset].particleScale;
-    this.snowPoints.visible = this.particleScale > 0.2;
+    this.snowMesh.visible = this.particleScale > 0.2;
     this.plumePoints.visible = this.particleScale > 0.2;
     this.streakLines.visible = this.particleScale > 0.2;
   }
 
   setWeather(weather: WeatherType): void {
     this.weather = weather;
-    const mat = this.snowPoints.material as THREE.PointsMaterial;
-    mat.size = weather === 'nevasca' ? 0.38 : 0.20;
-    mat.opacity = weather === 'nevasca' ? 0.82 : weather === 'neve-firme' ? 0.32 : 0.16;
+    const baseOp = weather === 'nevasca' ? 0.82 : weather === 'neve-firme' ? 0.36 : 0.20;
+    this.snowMat.uniforms.uOpacity.value =
+      this.timeOfDay === 'noite-tenebrosa' ? Math.max(0.55, baseOp) : baseOp;
+  }
+
+  setTimeOfDay(timeOfDay: TimeOfDay): void {
+    this.timeOfDay = timeOfDay;
+    const isDarkNight = timeOfDay === 'noite-tenebrosa';
+    const mask = isDarkNight ? 1.0 : 0.0;
+
+    this.ribbonMat.uniforms.uNightMask.value = mask;
+    this.plumeMat.uniforms.uNightMask.value = mask;
+    this.sprayMat.uniforms.uNightMask.value = mask;
+    this.snowMat.uniforms.uNightMask.value = mask;
+
+    if (timeOfDay === 'entardecer') {
+      this.ribbonMat.uniforms.uGrooveColor.value.setHex(0x88749c);
+      this.ribbonMat.uniforms.uLipColor.value.setHex(0xffdfc8);
+      this.plumeMat.uniforms.uShadowColor.value.setHex(0xffdfc8);
+      this.plumeMat.uniforms.uLitColor.value.setHex(0xfff7ed);
+      this.sprayMat.uniforms.uBaseColor.value.setHex(0xffe5cf);
+      this.snowMat.uniforms.uColor.value.setHex(0xffe6d4);
+    } else if (timeOfDay === 'noite-iluminada') {
+      this.ribbonMat.uniforms.uGrooveColor.value.setHex(0x476b9e);
+      this.ribbonMat.uniforms.uLipColor.value.setHex(0xd4e6fc);
+      this.plumeMat.uniforms.uShadowColor.value.setHex(0xbfd9ff);
+      this.plumeMat.uniforms.uLitColor.value.setHex(0xf0f7ff);
+      this.sprayMat.uniforms.uBaseColor.value.setHex(0xdcebff);
+      this.snowMat.uniforms.uColor.value.setHex(0xcbe0ff);
+    } else if (isDarkNight) {
+      this.ribbonMat.uniforms.uGrooveColor.value.setHex(0x3a5c88);
+      this.ribbonMat.uniforms.uLipColor.value.setHex(0xd6e8ff);
+      this.plumeMat.uniforms.uShadowColor.value.setHex(0x9ec5ff);
+      this.plumeMat.uniforms.uLitColor.value.setHex(0xf0f8ff);
+      this.sprayMat.uniforms.uBaseColor.value.setHex(0xddeeff);
+      this.snowMat.uniforms.uColor.value.setHex(0xe6f2ff);
+    } else {
+      this.ribbonMat.uniforms.uGrooveColor.value.setHex(0x6fa0d6);
+      this.ribbonMat.uniforms.uLipColor.value.setHex(0xf6faff);
+      this.plumeMat.uniforms.uShadowColor.value.setHex(0xdbeafe);
+      this.plumeMat.uniforms.uLitColor.value.setHex(0xffffff);
+      this.sprayMat.uniforms.uBaseColor.value.setHex(0xf8fbff);
+      this.snowMat.uniforms.uColor.value.setHex(0xf4f8ff);
+    }
+    this.setWeather(this.weather);
   }
 
   reset(): void {
@@ -245,9 +478,12 @@ export class SnowTrailAndParticles {
     this.rightPts = [];
     this.lastSamplePos.set(9999, 9999, 9999);
     this.plumeLife.fill(0);
+    this.plumeAlpha.fill(0);
     this.plumePos.fill(-99999);
     this.sprayLife.fill(0);
+    this.sprayAlpha.fill(0);
     this.sprayPos.fill(-99999);
+
     const clearRibbon = (geo: THREE.BufferGeometry) => {
       const attr = geo.getAttribute('position') as THREE.BufferAttribute;
       (attr.array as Float32Array).fill(0);
@@ -284,16 +520,26 @@ export class SnowTrailAndParticles {
     }
   }
 
-  update(dt: number, phys: PhysicsState, isBoard: boolean): void {
+  update(dt: number, phys: PhysicsState, isBoard: boolean, camera?: THREE.Camera): void {
     this.tmpRight.set(Math.cos(phys.headingYaw), 0, -Math.sin(phys.headingYaw));
+    this.tmpFwd.set(-Math.sin(phys.headingYaw), -0.22, -Math.cos(phys.headingYaw)).normalize();
 
-    // 1. Carved snow-trench ribbons when grounded (lifted slightly along terrain slopeNormal)
-    if (!phys.airborne && phys.pos.distanceTo(this.lastSamplePos) > 0.6) {
+    this.ribbonMat.uniforms.uRiderPos.value.copy(phys.pos);
+    this.ribbonMat.uniforms.uForwardDir.value.copy(this.tmpFwd);
+    this.plumeMat.uniforms.uRiderPos.value.copy(phys.pos);
+    this.plumeMat.uniforms.uForwardDir.value.copy(this.tmpFwd);
+    this.sprayMat.uniforms.uRiderPos.value.copy(phys.pos);
+    this.sprayMat.uniforms.uForwardDir.value.copy(this.tmpFwd);
+    this.snowMat.uniforms.uRiderPos.value.copy(phys.pos);
+    this.snowMat.uniforms.uForwardDir.value.copy(this.tmpFwd);
+
+    // 1. Carved snow-trench ribbons lifted cleanly along terrain slope normal
+    if (!phys.airborne && phys.pos.distanceTo(this.lastSamplePos) > 0.55) {
       this.lastSamplePos.copy(phys.pos);
       const trackHalf = isBoard ? 0.08 : 0.16;
-      const halfWidth = 0.065 + Math.abs(phys.leanAngle) * 0.06 + (phys.braking ? 0.08 : 0);
+      const halfWidth = 0.085 + Math.abs(phys.leanAngle) * 0.085 + (phys.braking ? 0.1 : 0);
 
-      this.tmpOffset.copy(phys.slopeNormal).multiplyScalar(0.035);
+      this.tmpOffset.copy(phys.slopeNormal).multiplyScalar(0.055);
       this.leftPts.push(
         phys.pos.clone().addScaledVector(this.tmpRight, -trackHalf).add(this.tmpOffset)
       );
@@ -308,68 +554,88 @@ export class SnowTrailAndParticles {
       this.updateRibbonMesh(this.rightRibbonGeo, this.rightPts, this.tmpRight, halfWidth);
     }
 
-    // 2. Emit Powder Plumes & Ballistic Ice Spray on carving edges, braking, and jump landings
-    const carveFactor = Math.max(0, (Math.abs(phys.leanAngle) - 0.14) * 1.45);
-    const landBurst = phys.justLandedImpact > 0.2 ? 0.85 : 0;
-    const speedFactor = Math.min(1, phys.speedKmh / 42);
+    // 2. Emit Volumetric Powder Rooster-Tail Plumes & Ice Glint Spray off carving edges!
+    const carveFactor = Math.max(0, (Math.abs(phys.leanAngle) - 0.08) * 1.85);
+    const landBurst = phys.justLandedImpact > 0.15 ? 1.0 : 0;
+    const speedFactor = Math.min(1, phys.speedKmh / 36);
     const sprayIntensity = !phys.airborne
-      ? Math.max(landBurst, (phys.braking ? 1.0 : carveFactor + 0.12) * speedFactor)
+      ? Math.max(landBurst, (phys.braking ? 1.05 : carveFactor + 0.15) * speedFactor)
       : 0;
 
-    // 2a. Soft billowing powder cloudlets
     if (this.plumePoints.visible) {
-      const plumeEmit = Math.floor(sprayIntensity * 5 * this.particleScale);
+      const plumeEmit = Math.floor(sprayIntensity * 6.5 * this.particleScale);
       const side = phys.leanAngle >= 0 ? 1 : -1;
       for (let i = 0; i < plumeEmit; i++) {
         const idx = this.plumeCursor;
         this.plumeCursor = (this.plumeCursor + 1) % PLUME_COUNT;
-        const spreadSide = phys.braking || phys.justLandedImpact > 0.2 ? (i % 2 === 0 ? 1 : -1) : side;
-        this.plumePos[idx * 3] = phys.pos.x + spreadSide * 0.35 + (Math.random() - 0.5) * 0.55;
-        this.plumePos[idx * 3 + 1] = phys.pos.y + 0.22 + Math.random() * 0.25;
-        this.plumePos[idx * 3 + 2] = phys.pos.z - 0.4 + (Math.random() - 0.5) * 0.6;
+        const spreadSide =
+          phys.braking || phys.justLandedImpact > 0.15 ? (i % 2 === 0 ? 1 : -1) : side;
 
-        this.plumeVel[idx * 3] = spreadSide * (1.2 + Math.random() * 2.4) + phys.vel.x * 0.32;
-        this.plumeVel[idx * 3 + 1] = 1.2 + Math.random() * 2.2;
-        this.plumeVel[idx * 3 + 2] = phys.vel.z * 0.32 + (Math.random() - 0.5) * 1.6;
-        this.plumeLife[idx] = 0.55 + Math.random() * 0.45;
+        const backShift = -(0.1 + Math.random() * 0.5);
+        const sideShift = spreadSide * (0.24 + Math.random() * 0.34);
+        this.plumePos[idx * 3] = phys.pos.x + this.tmpFwd.x * backShift + this.tmpRight.x * sideShift;
+        this.plumePos[idx * 3 + 1] = phys.pos.y + 0.16 + Math.random() * 0.18 + this.tmpFwd.y * backShift;
+        this.plumePos[idx * 3 + 2] = phys.pos.z + this.tmpFwd.z * backShift + this.tmpRight.z * sideShift;
+
+        this.plumeVel[idx * 3] = this.tmpRight.x * spreadSide * (1.8 + Math.random() * 2.4) + phys.vel.x * 0.18;
+        this.plumeVel[idx * 3 + 1] = 1.4 + Math.random() * 2.1 + phys.vel.y * 0.18;
+        this.plumeVel[idx * 3 + 2] = this.tmpRight.z * spreadSide * (1.8 + Math.random() * 2.4) + phys.vel.z * 0.18;
+        const life = 0.46 + Math.random() * 0.38;
+        this.plumeLife[idx] = life;
+        this.plumeMaxLife[idx] = life;
+        this.plumeScale[idx] = 0.45 + Math.random() * 0.48;
+        this.plumeAlpha[idx] = 0.82;
       }
 
       for (let i = 0; i < PLUME_COUNT; i++) {
         if (this.plumeLife[i] <= 0) {
           this.plumePos[i * 3 + 1] = -99999;
+          this.plumeAlpha[i] = 0;
           continue;
         }
         this.plumeLife[i] -= dt;
+        const ageNorm = 1 - Math.max(0, this.plumeLife[i] / Math.max(0.01, this.plumeMaxLife[i]));
         this.plumeVel[i * 3] *= 1 - dt * 1.8;
-        this.plumeVel[i * 3 + 1] -= 3.2 * dt;
+        this.plumeVel[i * 3 + 1] -= 3.1 * dt;
         this.plumeVel[i * 3 + 2] *= 1 - dt * 1.8;
         this.plumePos[i * 3] += this.plumeVel[i * 3] * dt;
         this.plumePos[i * 3 + 1] += this.plumeVel[i * 3 + 1] * dt;
         this.plumePos[i * 3 + 2] += this.plumeVel[i * 3 + 2] * dt;
+        this.plumeScale[i] += dt * 1.1;
+        this.plumeAlpha[i] = (1 - ageNorm) * 0.88;
       }
       (this.plumeGeo.getAttribute('position') as THREE.BufferAttribute).needsUpdate = true;
+      (this.plumeGeo.getAttribute('aScale') as THREE.BufferAttribute).needsUpdate = true;
+      (this.plumeGeo.getAttribute('aAlpha') as THREE.BufferAttribute).needsUpdate = true;
     }
 
-    // 2b. Ballistic ice & snow spray droplets
-    const emitCount = Math.floor(sprayIntensity * 11 * this.particleScale);
+    // 3. Ballistic Snow Chunks & Diamond Ice Glints
+    const emitCount = Math.floor(sprayIntensity * 12 * this.particleScale);
     for (let i = 0; i < emitCount; i++) {
       const idx = this.sprayCursor;
       this.sprayCursor = (this.sprayCursor + 1) % SPRAY_COUNT;
       const side = phys.leanAngle >= 0 ? 1 : -1;
-      const spreadSide = phys.braking || phys.justLandedImpact > 0.2 ? (i % 2 === 0 ? 1 : -1) : side;
-      this.sprayPos[idx * 3] = phys.pos.x + spreadSide * 0.24 + (Math.random() - 0.5) * 0.45;
-      this.sprayPos[idx * 3 + 1] = phys.pos.y + 0.14;
-      this.sprayPos[idx * 3 + 2] = phys.pos.z - 0.55 + (Math.random() - 0.5) * 0.6;
+      const spreadSide =
+        phys.braking || phys.justLandedImpact > 0.15 ? (i % 2 === 0 ? 1 : -1) : side;
+      const backShift = -(0.1 + Math.random() * 0.5);
+      const sideShift = spreadSide * (0.22 + Math.random() * 0.32);
+      this.sprayPos[idx * 3] = phys.pos.x + this.tmpFwd.x * backShift + this.tmpRight.x * sideShift;
+      this.sprayPos[idx * 3 + 1] = phys.pos.y + 0.14 + this.tmpFwd.y * backShift;
+      this.sprayPos[idx * 3 + 2] = phys.pos.z + this.tmpFwd.z * backShift + this.tmpRight.z * sideShift;
 
-      this.sprayVel[idx * 3] = spreadSide * (2.0 + Math.random() * 3.8) + phys.vel.x * 0.26;
-      this.sprayVel[idx * 3 + 1] = 2.2 + Math.random() * 3.8;
-      this.sprayVel[idx * 3 + 2] = phys.vel.z * 0.26 + (Math.random() - 0.5) * 2.4;
-      this.sprayLife[idx] = 0.42 + Math.random() * 0.42;
+      this.sprayVel[idx * 3] = this.tmpRight.x * spreadSide * (2.4 + Math.random() * 4.0) + phys.vel.x * 0.18;
+      this.sprayVel[idx * 3 + 1] = 2.2 + Math.random() * 3.4 + phys.vel.y * 0.18;
+      this.sprayVel[idx * 3 + 2] = this.tmpRight.z * spreadSide * (2.4 + Math.random() * 4.0) + phys.vel.z * 0.18;
+      this.sprayLife[idx] = 0.42 + Math.random() * 0.38;
+      this.sprayScale[idx] = 0.07 + Math.random() * 0.14;
+      this.sprayAlpha[idx] = 0.95;
+      this.sprayKind[idx] = i % 3 === 0 ? 1.0 : 0.2;
     }
 
     for (let i = 0; i < SPRAY_COUNT; i++) {
       if (this.sprayLife[i] <= 0) {
         this.sprayPos[i * 3 + 1] = -99999;
+        this.sprayAlpha[i] = 0;
         continue;
       }
       this.sprayLife[i] -= dt;
@@ -377,34 +643,68 @@ export class SnowTrailAndParticles {
       this.sprayPos[i * 3] += this.sprayVel[i * 3] * dt;
       this.sprayPos[i * 3 + 1] += this.sprayVel[i * 3 + 1] * dt;
       this.sprayPos[i * 3 + 2] += this.sprayVel[i * 3 + 2] * dt;
+      this.sprayAlpha[i] = Math.min(1, this.sprayLife[i] * 2.2);
     }
     (this.sprayGeo.getAttribute('position') as THREE.BufferAttribute).needsUpdate = true;
+    (this.sprayGeo.getAttribute('aScale') as THREE.BufferAttribute).needsUpdate = true;
+    (this.sprayGeo.getAttribute('aAlpha') as THREE.BufferAttribute).needsUpdate = true;
+    (this.sprayGeo.getAttribute('aKind') as THREE.BufferAttribute).needsUpdate = true;
 
-    // 3. Snowfall wrapping around rider
-    if (this.snowPoints.visible) {
-      const fallSpeed = this.weather === 'nevasca' ? 11.5 : 4.2;
-      const windX = this.weather === 'nevasca' ? 8.5 : 1.2;
-      const activeCount = Math.floor(SNOWFALL_COUNT * this.particleScale);
+    // 4. Velocity-Streaked 3D Instanced Snowfall Quads wrapping around rider
+    if (this.snowMesh.visible) {
+      const fallSpeed = this.weather === 'nevasca' ? 12.0 : 4.2;
+      const windX = this.weather === 'nevasca' ? 9.5 : 1.4;
+      const activeCount = Math.max(1, Math.floor(SNOWFALL_COUNT * this.particleScale));
+      this.snowMesh.count = activeCount;
+
+      this.tmpRelVel.set(windX - phys.vel.x, -fallSpeed - phys.vel.y, -phys.vel.z);
+      const relSpeed = this.tmpRelVel.length();
+      const stretchLen = 0.14 + Math.min(1.6, relSpeed * 0.028) * (this.weather === 'nevasca' || this.timeOfDay === 'noite-tenebrosa' ? 1.45 : 0.95);
+      const flakeWidth = this.weather === 'nevasca' ? 0.13 : 0.085;
+
+      if (relSpeed > 0.01) {
+        this.tmpUpVec.copy(this.tmpRelVel).multiplyScalar(1 / relSpeed);
+      } else {
+        this.tmpUpVec.set(0, -1, 0);
+      }
+
+      const camPos = camera ? camera.position : phys.pos;
+
       for (let i = 0; i < activeCount; i++) {
         let sx = this.snowPos[i * 3] + windX * dt;
         let sy = this.snowPos[i * 3 + 1] - fallSpeed * dt;
         let sz = this.snowPos[i * 3 + 2];
 
-        if (sy < phys.pos.y - 8) sy = phys.pos.y + 26 + Math.random() * 8;
-        if (sx - phys.pos.x > 45) sx -= 90;
-        if (sx - phys.pos.x < -45) sx += 90;
-        if (sz - phys.pos.z > 45) sz -= 90;
-        if (sz - phys.pos.z < -45) sz += 90;
+        if (sy < phys.pos.y - 7) sy = phys.pos.y + 22 + Math.random() * 6;
+        if (sx - phys.pos.x > 38) sx -= 76;
+        if (sx - phys.pos.x < -38) sx += 76;
+        if (sz - phys.pos.z > 38) sz -= 76;
+        if (sz - phys.pos.z < -38) sz += 76;
 
         this.snowPos[i * 3] = sx;
         this.snowPos[i * 3 + 1] = sy;
         this.snowPos[i * 3 + 2] = sz;
+
+        this.tmpPosVec.set(sx, sy, sz);
+        this.tmpCamDir.subVectors(camPos, this.tmpPosVec).normalize();
+        if (Math.abs(this.tmpCamDir.dot(this.tmpUpVec)) > 0.96) {
+          this.tmpRightVec.set(1, 0, 0);
+        } else {
+          this.tmpRightVec.crossVectors(this.tmpUpVec, this.tmpCamDir).normalize();
+        }
+        const localZ = this.tmpOffset.crossVectors(this.tmpRightVec, this.tmpUpVec).normalize();
+        this.tmpMat.makeBasis(this.tmpRightVec, this.tmpUpVec, localZ);
+        this.tmpQuat.setFromRotationMatrix(this.tmpMat);
+
+        const sMult = this.snowSeed[i];
+        this.tmpScaleVec.set(flakeWidth * sMult, stretchLen * sMult, 1);
+        this.tmpMat.compose(this.tmpPosVec, this.tmpQuat, this.tmpScaleVec);
+        this.snowMesh.setMatrixAt(i, this.tmpMat);
       }
-      this.snowGeo.setDrawRange(0, activeCount);
-      (this.snowGeo.getAttribute('position') as THREE.BufferAttribute).needsUpdate = true;
+      this.snowMesh.instanceMatrix.needsUpdate = true;
     }
 
-    // 4. Peripheral speed streaks above 62 km/h
+    // 5. Peripheral speed streaks above 62 km/h
     const streakMat = this.streakLines.material as THREE.LineBasicMaterial;
     const speedRatio = Math.max(0, Math.min(1, (phys.speedKmh - 62) / 75));
     streakMat.opacity = speedRatio * 0.34;
@@ -444,28 +744,34 @@ export class SnowTrailAndParticles {
     halfWidth: number
   ): void {
     const pos = geo.getAttribute('position') as THREE.BufferAttribute;
+    const uv = geo.getAttribute('uv') as THREE.BufferAttribute;
     const n = pts.length;
     for (let i = 0; i < TRAIL_SEGMENTS; i++) {
       const p = i < n ? pts[i] : pts[n - 1];
       if (!p) continue;
       pos.setXYZ(i * 2, p.x - rightVec.x * halfWidth, p.y, p.z - rightVec.z * halfWidth);
       pos.setXYZ(i * 2 + 1, p.x + rightVec.x * halfWidth, p.y, p.z + rightVec.z * halfWidth);
+      const u = n > 1 ? Math.min(1, i / (n - 1)) : 1;
+      uv.setXY(i * 2, u, 0);
+      uv.setXY(i * 2 + 1, u, 1);
     }
     pos.needsUpdate = true;
+    uv.needsUpdate = true;
   }
 
   dispose(): void {
-    this.snowTex.dispose();
-    this.puffTex.dispose();
+    if (this.ownsTexSuite) {
+      this.texSuite.dispose();
+    }
     this.leftRibbonGeo.dispose();
     this.rightRibbonGeo.dispose();
-    (this.leftRibbon.material as THREE.Material).dispose();
+    this.ribbonMat.dispose();
     this.plumeGeo.dispose();
-    (this.plumePoints.material as THREE.Material).dispose();
+    this.plumeMat.dispose();
     this.sprayGeo.dispose();
-    (this.sprayPoints.material as THREE.Material).dispose();
-    this.snowGeo.dispose();
-    (this.snowPoints.material as THREE.Material).dispose();
+    this.sprayMat.dispose();
+    this.snowMesh.geometry.dispose();
+    this.snowMat.dispose();
     this.streakGeo.dispose();
     (this.streakLines.material as THREE.Material).dispose();
     this.scene.remove(
@@ -473,7 +779,7 @@ export class SnowTrailAndParticles {
       this.rightRibbon,
       this.plumePoints,
       this.sprayPoints,
-      this.snowPoints,
+      this.snowMesh,
       this.streakLines
     );
   }

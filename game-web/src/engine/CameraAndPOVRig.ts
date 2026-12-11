@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import {
   ApparelItem,
   CameraMode,
@@ -7,6 +8,25 @@ import {
 } from '../types/game';
 import { sharedModelLoader, tintEquipmentInstance } from './ModelLoader';
 import { PhysicsState } from './PhysicsEngine';
+
+function bakePart(
+  geo: THREE.BufferGeometry,
+  pos: [number, number, number],
+  rot: [number, number, number] = [0, 0, 0],
+  scale: [number, number, number] = [1, 1, 1]
+): THREE.BufferGeometry {
+  const mat = new THREE.Matrix4().compose(
+    new THREE.Vector3(pos[0], pos[1], pos[2]),
+    new THREE.Quaternion().setFromEuler(new THREE.Euler(rot[0], rot[1], rot[2])),
+    new THREE.Vector3(scale[0], scale[1], scale[2])
+  );
+  const g = geo.index ? geo.toNonIndexed() : geo.clone();
+  g.applyMatrix4(mat);
+  g.deleteAttribute('uv');
+  if (!g.getAttribute('normal')) g.computeVertexNormals();
+  geo.dispose();
+  return g;
+}
 
 export class CameraAndPOVRig {
   private scene: THREE.Scene;
@@ -29,15 +49,16 @@ export class CameraAndPOVRig {
   private rightSleeveMesh = new THREE.Mesh();
   private leftGloveMesh = new THREE.Mesh();
   private rightGloveMesh = new THREE.Mesh();
-  private leftCuffMesh = new THREE.Mesh();
-  private rightCuffMesh = new THREE.Mesh();
   private leftPoleHolder = new THREE.Group();
   private rightPoleHolder = new THREE.Group();
 
-  // Headlamp SpotLight + close-range foreground snow fill light for Noite Tenebrosa
+  // Headlamp SpotLight + foreground ski fill + volumetric POV beam cone
   private helmetSpot: THREE.SpotLight;
   private helmetTarget = new THREE.Object3D();
   private headlampFillLight: THREE.PointLight;
+  private headlampBeamMesh: THREE.Mesh;
+  private headlampBeamMat: THREE.ShaderMaterial;
+  private beamAlpha = 0;
 
   private currentFov = 84;
   private smoothCamPos = new THREE.Vector3();
@@ -52,6 +73,18 @@ export class CameraAndPOVRig {
   private suitPrimaryMat: THREE.MeshPhysicalMaterial;
   private suitSecondaryMat: THREE.MeshStandardMaterial;
   private suitAccentMat: THREE.MeshStandardMaterial;
+  private ownedGeometries: THREE.BufferGeometry[] = [];
+  private ownedMaterials: THREE.Material[] = [];
+  private nightChaserDist: number | null = null;
+
+  private trackGeo<T extends THREE.BufferGeometry>(g: T): T {
+    this.ownedGeometries.push(g);
+    return g;
+  }
+
+  setNightChaserDistance(dist: number | null): void {
+    this.nightChaserDist = dist;
+  }
 
   // Scratch vectors/matrices to stay zero-alloc in update()
   private tmpHorizFwd = new THREE.Vector3();
@@ -99,15 +132,64 @@ export class CameraAndPOVRig {
     });
 
     this.riderRoot.add(this.bodyGroup);
-    this.bodyGroup.add(this.gearSlot);
+    this.riderRoot.add(this.gearSlot);
     this.scene.add(this.riderRoot);
 
-    this.helmetSpot = new THREE.SpotLight(0xf0f9ff, 0, 185, Math.PI / 4.8, 0.72, 1.05);
+    this.helmetSpot = new THREE.SpotLight(0xeef6ff, 0, 230, Math.PI / 4.2, 0.84, 0.72);
     this.helmetSpot.target = this.helmetTarget;
-    this.headlampFillLight = new THREE.PointLight(0xdbeafe, 0, 16, 1.4);
-    this.scene.add(this.helmetSpot, this.helmetTarget, this.headlampFillLight);
+    this.headlampFillLight = new THREE.PointLight(0xdbeafe, 0, 10, 1.4);
+
+    // Subtle volumetric fog-cone for night headlamp beams (apex at head, opening along +Z for Mesh.lookAt)
+    const beamGeo = new THREE.ConeGeometry(7.2, 40, 20, 1, true);
+    beamGeo.translate(0, -20, 0);
+    beamGeo.rotateX(-Math.PI / 2);
+    this.headlampBeamMat = new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      uniforms: {
+        uOpacity: { value: 0 },
+        uColor: { value: new THREE.Color(0xcce6ff) },
+      },
+      vertexShader: /* glsl */ `
+        varying float vAxial;
+        varying vec3 vNormView;
+        varying vec3 vViewPos;
+        void main() {
+          vAxial = clamp(position.z / 40.0, 0.0, 1.0);
+          vec4 mv = modelViewMatrix * vec4(position, 1.0);
+          vViewPos = -mv.xyz;
+          vNormView = normalize(normalMatrix * normal + vec3(1e-5));
+          gl_Position = projectionMatrix * mv;
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        uniform float uOpacity;
+        uniform vec3 uColor;
+        varying float vAxial;
+        varying vec3 vNormView;
+        varying vec3 vViewPos;
+        void main() {
+          vec3 N = normalize(vNormView + vec3(1e-5));
+          vec3 V = normalize(vViewPos + vec3(1e-5));
+          float softEdge = pow(max(0.0001, abs(dot(N, V))), 1.5);
+          float axialFade = smoothstep(0.02, 0.16, vAxial) * pow(max(0.0001, 1.0 - vAxial), 1.6);
+          float a = softEdge * axialFade * uOpacity;
+          if (a < 0.002) discard;
+          gl_FragColor = vec4(uColor, a);
+        }
+      `,
+    });
+    this.headlampBeamMesh = new THREE.Mesh(beamGeo, this.headlampBeamMat);
+    this.headlampBeamMesh.frustumCulled = false;
+    this.headlampBeamMesh.visible = false;
+
+    this.scene.add(this.helmetSpot, this.helmetTarget, this.headlampFillLight, this.headlampBeamMesh);
 
     this.buildRiderBody();
+    // Attach arms to riderRoot so hard body leaning doesn't swing POV poles across the camera center
+    this.riderRoot.add(this.leftArmGroup, this.rightArmGroup);
     this.setEquipmentAndApparel(equipment, apparel);
     this.setTimeOfDay(timeOfDay);
     this.setCameraMode('pov');
@@ -141,114 +223,95 @@ export class CameraAndPOVRig {
       clearcoat: 1.0,
       envMapIntensity: 1.6,
     });
+    this.ownedMaterials.push(bootMat, gloveMat, helmetShellMat, goggleVisorMat);
 
-    // Articulated athletic legs (thigh + shin + sculpted ski boot)
+    const legGeo = this.trackGeo(
+      mergeGeometries([
+        bakePart(new THREE.CapsuleGeometry(0.085, 0.34, 6, 10), [0, 0.68, 0.03], [0.24, 0, 0]),
+        bakePart(new THREE.CapsuleGeometry(0.072, 0.34, 6, 10), [0, 0.32, 0.02], [-0.22, 0, 0]),
+      ])
+    );
+    const bootGeo = this.trackGeo(
+      mergeGeometries([
+        bakePart(new THREE.BoxGeometry(0.115, 0.16, 0.31), [0, 0.09, -0.04]),
+        bakePart(new THREE.BoxGeometry(0.122, 0.035, 0.12), [0, 0.13, -0.02]),
+      ])
+    );
+
+    // Articulated athletic legs (merged thigh+shin + merged boot/buckle)
     const buildLeg = (side: number, legGroup: THREE.Group) => {
-      const thigh = new THREE.Mesh(
-        new THREE.CapsuleGeometry(0.085, 0.34, 6, 10),
-        this.suitSecondaryMat
-      );
-      thigh.position.set(0, 0.68, 0.03);
-      thigh.rotation.x = 0.24; // slight forward ski crouch flex
-      thigh.castShadow = true;
+      const legMesh = new THREE.Mesh(legGeo, this.suitSecondaryMat);
+      legMesh.castShadow = true;
 
-      const shin = new THREE.Mesh(
-        new THREE.CapsuleGeometry(0.072, 0.34, 6, 10),
-        this.suitSecondaryMat
-      );
-      shin.position.set(0, 0.32, 0.02);
-      shin.rotation.x = -0.22; // shins pressing into boot tongues
-      shin.castShadow = true;
-
-      const boot = new THREE.Mesh(new THREE.BoxGeometry(0.115, 0.16, 0.31), bootMat);
-      boot.position.set(0, 0.09, -0.04);
+      const boot = new THREE.Mesh(bootGeo, bootMat);
       boot.castShadow = true;
 
-      const buckle = new THREE.Mesh(new THREE.BoxGeometry(0.122, 0.035, 0.12), this.suitAccentMat);
-      buckle.position.set(0, 0.13, -0.02);
-
       legGroup.position.set(side * 0.14, 0, 0);
-      legGroup.add(thigh, shin, boot, buckle);
+      legGroup.add(legMesh, boot);
     };
     buildLeg(-1, this.leftLeg);
     buildLeg(1, this.rightLeg);
 
-    // Sculpted athletic jacket torso
-    const chest = new THREE.Mesh(
-      new THREE.CapsuleGeometry(0.185, 0.34, 6, 12),
-      this.suitPrimaryMat
+    // Sculpted athletic jacket torso (merged chest + shoulders + collar) and combined accent trim
+    const torsoPrimaryGeo = this.trackGeo(
+      mergeGeometries([
+        bakePart(new THREE.CapsuleGeometry(0.185, 0.34, 6, 12), [0, 1.15, 0.02], [0, 0, 0], [1.22, 1.0, 0.72]),
+        bakePart(new THREE.CapsuleGeometry(0.12, 0.32, 6, 10), [0, 1.33, 0.01], [0, 0, Math.PI / 2]),
+        bakePart(new THREE.CylinderGeometry(0.085, 0.105, 0.1, 12), [0, 1.43, 0]),
+      ])
     );
-    chest.scale.set(1.22, 1.0, 0.72);
-    chest.position.set(0, 1.15, 0.02);
-    chest.castShadow = true;
+    const torsoPrimaryMesh = new THREE.Mesh(torsoPrimaryGeo, this.suitPrimaryMat);
+    torsoPrimaryMesh.castShadow = true;
 
-    const shoulders = new THREE.Mesh(
-      new THREE.CapsuleGeometry(0.12, 0.32, 6, 10),
-      this.suitPrimaryMat
+    const torsoAccentGeo = this.trackGeo(
+      mergeGeometries([
+        bakePart(new THREE.BoxGeometry(0.42, 0.065, 0.27), [0, 1.19, 0.02]),
+        bakePart(new THREE.CylinderGeometry(0.149, 0.149, 0.04, 16), [0, 1.6, -0.02]),
+      ])
     );
-    shoulders.rotation.z = Math.PI / 2;
-    shoulders.position.set(0, 1.33, 0.01);
-    shoulders.castShadow = true;
+    const torsoAccentMesh = new THREE.Mesh(torsoAccentGeo, this.suitAccentMat);
 
-    const collar = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.085, 0.105, 0.1, 12),
-      this.suitSecondaryMat
-    );
-    collar.position.set(0, 1.43, 0.0);
-
-    const chestStripe = new THREE.Mesh(
-      new THREE.BoxGeometry(0.42, 0.065, 0.27),
-      this.suitAccentMat
-    );
-    chestStripe.position.set(0, 1.19, 0.02);
-
-    this.torsoGroup.add(chest, shoulders, collar, chestStripe);
+    this.torsoGroup.add(torsoPrimaryMesh, torsoAccentMesh);
 
     // Aerodynamic ski helmet + panoramic mirrored goggles
-    const helmetShell = new THREE.Mesh(new THREE.SphereGeometry(0.145, 16, 14), helmetShellMat);
+    const helmetShell = new THREE.Mesh(
+      this.trackGeo(new THREE.SphereGeometry(0.145, 16, 14)),
+      helmetShellMat
+    );
     helmetShell.scale.set(0.95, 1.04, 1.08);
     helmetShell.castShadow = true;
 
-    const visor = new THREE.Mesh(new THREE.BoxGeometry(0.225, 0.082, 0.125), goggleVisorMat);
+    const visor = new THREE.Mesh(
+      this.trackGeo(new THREE.BoxGeometry(0.225, 0.082, 0.125)),
+      goggleVisorMat
+    );
     visor.position.set(0, 0.01, -0.1);
 
-    const goggleStrap = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.149, 0.149, 0.04, 16),
-      this.suitAccentMat
-    );
-    goggleStrap.position.y = 0.01;
-
     this.helmetGroup.position.set(0, 1.59, -0.02);
-    this.helmetGroup.add(helmetShell, visor, goggleStrap);
+    this.helmetGroup.add(helmetShell, visor);
+
+    const sleeveGeo = this.trackGeo(
+      mergeGeometries([
+        bakePart(new THREE.CapsuleGeometry(0.056, 0.44, 6, 8), [0, -0.08, -0.18], [Math.PI / 2.6, 0, 0]),
+        bakePart(new THREE.CylinderGeometry(0.042, 0.045, 0.036, 8), [0, -0.155, -0.33], [Math.PI / 2, 0, 0]),
+      ])
+    );
+    const gloveGeo = this.trackGeo(new THREE.CapsuleGeometry(0.038, 0.06, 5, 8));
 
     // Arms + Gloves + Correctly-Oriented Carbon Ski Poles (tip trails backward/downward)
     const buildArm = (
       side: number,
       armGroup: THREE.Group,
       poleHolder: THREE.Group,
-      assignParts: (sleeve: THREE.Mesh, glove: THREE.Mesh, cuff: THREE.Mesh) => void
+      assignParts: (sleeve: THREE.Mesh, glove: THREE.Mesh) => void
     ) => {
-      const sleeve = new THREE.Mesh(
-        new THREE.CapsuleGeometry(0.056, 0.44, 6, 8),
-        this.suitPrimaryMat
-      );
-      sleeve.rotation.x = Math.PI / 2.6;
-      sleeve.position.set(0, -0.08, -0.18);
+      const sleeve = new THREE.Mesh(sleeveGeo, this.suitPrimaryMat);
       sleeve.castShadow = true;
 
-      const glove = new THREE.Mesh(
-        new THREE.CapsuleGeometry(0.038, 0.06, 5, 8),
-        gloveMat
-      );
+      const glove = new THREE.Mesh(gloveGeo, gloveMat);
       glove.rotation.x = Math.PI / 2;
       glove.position.set(0, -0.16, -0.4);
-      const cuff = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.042, 0.045, 0.036, 8),
-        this.suitAccentMat
-      );
-      cuff.rotation.x = Math.PI / 2;
-      cuff.position.set(0, -0.155, -0.33);
-      assignParts(sleeve, glove, cuff);
+      assignParts(sleeve, glove);
 
       // Grip sits at y=0 in poleHolder; tip/basket hangs down to y=-1.16 and tilts BACKWARD (+Z) & OUTWARD
       poleHolder.position.set(0, -0.16, -0.41);
@@ -264,27 +327,23 @@ export class CameraAndPOVRig {
       });
 
       armGroup.position.set(side * 0.28, 1.31, -0.02);
-      armGroup.add(sleeve, glove, cuff, poleHolder);
+      armGroup.add(sleeve, glove, poleHolder);
     };
 
-    buildArm(-1, this.leftArmGroup, this.leftPoleHolder, (sleeve, glove, cuff) => {
+    buildArm(-1, this.leftArmGroup, this.leftPoleHolder, (sleeve, glove) => {
       this.leftSleeveMesh = sleeve;
       this.leftGloveMesh = glove;
-      this.leftCuffMesh = cuff;
     });
-    buildArm(1, this.rightArmGroup, this.rightPoleHolder, (sleeve, glove, cuff) => {
+    buildArm(1, this.rightArmGroup, this.rightPoleHolder, (sleeve, glove) => {
       this.rightSleeveMesh = sleeve;
       this.rightGloveMesh = glove;
-      this.rightCuffMesh = cuff;
     });
 
     this.bodyGroup.add(
       this.leftLeg,
       this.rightLeg,
       this.torsoGroup,
-      this.helmetGroup,
-      this.leftArmGroup,
-      this.rightArmGroup
+      this.helmetGroup
     );
   }
 
@@ -333,19 +392,27 @@ export class CameraAndPOVRig {
 
   setTimeOfDay(timeOfDay: TimeOfDay): void {
     if (timeOfDay === 'noite-tenebrosa') {
-      this.helmetSpot.intensity = 70;
-      this.helmetSpot.distance = 195;
-      this.helmetSpot.angle = Math.PI / 4.8;
-      this.headlampFillLight.intensity = 1.8;
+      this.helmetSpot.intensity = 38;
+      this.helmetSpot.distance = 230;
+      this.helmetSpot.angle = Math.PI / 4.2;
+      this.helmetSpot.penumbra = 0.84;
+      this.helmetSpot.decay = 0.72;
+      this.headlampFillLight.intensity = 1.1;
+      this.beamAlpha = 0.14;
     } else if (timeOfDay === 'noite-iluminada') {
-      this.helmetSpot.intensity = 42;
-      this.helmetSpot.distance = 95;
-      this.helmetSpot.angle = Math.PI / 4.0;
-      this.headlampFillLight.intensity = 1.0;
+      this.helmetSpot.intensity = 24;
+      this.helmetSpot.distance = 135;
+      this.helmetSpot.angle = Math.PI / 3.8;
+      this.helmetSpot.penumbra = 0.84;
+      this.helmetSpot.decay = 0.78;
+      this.headlampFillLight.intensity = 0.85;
+      this.beamAlpha = 0.04;
     } else {
       this.helmetSpot.intensity = 0;
       this.headlampFillLight.intensity = 0;
+      this.beamAlpha = 0;
     }
+    this.headlampBeamMat.uniforms.uOpacity.value = this.beamAlpha;
   }
 
   setCameraMode(mode: CameraMode): void {
@@ -359,20 +426,17 @@ export class CameraAndPOVRig {
     this.rightSleeveMesh.visible = !isPov;
     this.leftGloveMesh.visible = !isPov;
     this.rightGloveMesh.visible = !isPov;
-    this.leftCuffMesh.visible = !isPov;
-    this.rightCuffMesh.visible = !isPov;
 
-    // Force immediate camera snap on next update() so POV <-> Chase transitions deterministically
     this.snapCameraNextFrame = true;
 
     if (isPov) {
-      // Push gear forward in POV so ski/board tips and bindings sit cleanly in the lower foreground
-      this.gearSlot.position.set(0, 0.02, -0.78);
-      // Tuck poles cleanly at extreme outer lower corners without floating glove blocks
-      this.leftArmGroup.position.set(-0.56, 0.72, -0.18);
-      this.rightArmGroup.position.set(0.56, 0.72, -0.18);
+      // Elevate and advance skis cleanly inside lower GoPro frame without snow clipping
+      this.gearSlot.position.set(0, 0.19, -0.66);
+      this.leftArmGroup.position.set(-0.68, 0.58, -0.14);
+      this.rightArmGroup.position.set(0.68, 0.58, -0.14);
     } else {
       this.gearSlot.position.set(0, 0, 0);
+      this.gearSlot.rotation.z = 0;
       this.leftArmGroup.position.set(-0.28, 1.31, -0.02);
       this.rightArmGroup.position.set(0.28, 1.31, -0.02);
     }
@@ -395,7 +459,6 @@ export class CameraAndPOVRig {
     // 1. Align riderRoot to true terrain slope normal + heading yaw + airborne spin
     this.tmpHorizFwd.set(-Math.sin(phys.headingYaw), 0, -Math.cos(phys.headingYaw)).normalize();
     if (phys.airborne) {
-      // Smoothly level toward sky up while pitching gently along velocity arc
       this.tmpUp.set(0, 1, 0);
       const flightPitch = THREE.MathUtils.clamp(phys.vel.y * 0.032, -0.35, 0.35);
       this.tmpTanFwd.copy(this.tmpHorizFwd);
@@ -410,7 +473,6 @@ export class CameraAndPOVRig {
         .normalize();
     }
     this.tmpTanRight.crossVectors(this.tmpTanFwd, this.tmpUp).normalize();
-    // Local basis: +X = right, +Y = surfaceUp, +Z = -forward
     this.tmpNegFwd.copy(this.tmpTanFwd).negate();
     this.tmpBasisMat.makeBasis(this.tmpTanRight, this.tmpUp, this.tmpNegFwd);
     this.tmpTargetQuat.setFromRotationMatrix(this.tmpBasisMat);
@@ -440,16 +502,19 @@ export class CameraAndPOVRig {
       this.bodyGroup.rotation.x = THREE.MathUtils.lerp(this.bodyGroup.rotation.x, tuckPitch, 0.18);
     }
 
-    // Ski-tips / board chatter & snowplow flare in POV
+    // Ski-tips pitch, edge-roll carving angle in POV, and snow chatter vibration
     const snowplowFlare = phys.braking && !phys.airborne ? 0.16 : 0;
     const tipLift = phys.activeGrab !== 'none' ? 0.24 : phys.justLandedImpact * 0.08;
+    const microChatter = phys.airborne ? 0 : Math.sin(this.shakeClock * 0.55) * (speedNorm * 0.015);
     this.gearSlot.rotation.x = THREE.MathUtils.lerp(
       this.gearSlot.rotation.x,
-      tipLift - snowplowFlare * 0.15,
+      tipLift - snowplowFlare * 0.15 + microChatter,
       0.22
     );
+    const targetEdgeRoll = phys.leanAngle * (this.mode === 'pov' ? 0.24 : 0.35);
+    this.gearSlot.rotation.z = THREE.MathUtils.lerp(this.gearSlot.rotation.z, targetEdgeRoll, 0.22);
 
-    // 3. Arms & poles animation (pushing vs tucking vs carving vs grabs)
+    // 3. Arms & poles animation
     const pushing = !phys.airborne && !phys.tucking && !phys.braking && phys.speedKmh < 54;
     if (pushing) {
       this.pushCycle += dt * 5.2;
@@ -492,16 +557,14 @@ export class CameraAndPOVRig {
     const shakeX = Math.sin(this.shakeClock * 1.1) * (chatterAmp + traumaAmp);
     const shakeY = Math.cos(this.shakeClock * 1.47) * (chatterAmp + traumaAmp);
 
-    // Vestibular VOR horizon smoothing (partial lean roll in POV)
-    const targetVorRoll = this.mode === 'pov' ? phys.leanAngle * 0.3 : phys.leanAngle * 0.14;
+    // Vestibular VOR horizon smoothing
+    const targetVorRoll = this.mode === 'pov' ? phys.leanAngle * 0.28 : phys.leanAngle * 0.14;
     this.vorRoll = THREE.MathUtils.lerp(this.vorRoll, targetVorRoll, 1 - Math.exp(-dt * 8));
 
     if (this.mode === 'pov') {
-      // Slope-local eye position with crouch, carving lateral lean & landing knee compression
-      const eyeHeight =
-        (phys.tucking ? 0.88 : 1.06) - phys.justLandedImpact * 0.22;
+      const eyeHeight = (phys.tucking ? 0.92 : 1.1) - phys.justLandedImpact * 0.22;
       this.tmpEyeLocal.set(
-        -Math.sin(phys.leanAngle) * 0.34 + shakeX,
+        -Math.sin(phys.leanAngle) * 0.26 + shakeX,
         eyeHeight + shakeY,
         phys.tucking ? -0.16 : -0.05
       );
@@ -509,10 +572,10 @@ export class CameraAndPOVRig {
 
       this.tmpLookTarget
         .copy(this.tmpDesiredPos)
-        .addScaledVector(this.tmpHorizFwd, 24 * 0.38)
-        .addScaledVector(this.tmpTanFwd, 24 * 0.62)
-        .addScaledVector(this.tmpTanRight, -phys.leanAngle * 2.2)
-        .add(new THREE.Vector3(0, -2.15, 0));
+        .addScaledVector(this.tmpHorizFwd, 24 * 0.34)
+        .addScaledVector(this.tmpTanFwd, 24 * 0.66)
+        .addScaledVector(this.tmpTanRight, -phys.leanAngle * 2.0)
+        .add(new THREE.Vector3(0, -2.55, 0));
 
       if (this.snapCameraNextFrame) {
         this.smoothCamPos.copy(this.tmpDesiredPos);
@@ -527,9 +590,12 @@ export class CameraAndPOVRig {
       this.camera.lookAt(this.smoothLookAt);
       this.camera.rotateZ(this.vorRoll);
     } else {
-      // 3rd-person Chase Cam
-      const chaseBack = 5.4 + speedNorm * 1.4;
-      const chaseUp = 2.55 + (phys.airborne ? 0.45 : 0);
+      const bearClose =
+        this.nightChaserDist !== null && this.nightChaserDist < 20
+          ? THREE.MathUtils.clamp((20 - this.nightChaserDist) / 14, 0, 1)
+          : 0;
+      const chaseBack = 5.4 + speedNorm * 1.4 + bearClose * 3.8;
+      const chaseUp = 2.55 + (phys.airborne ? 0.45 : 0) + bearClose * 0.85;
       this.tmpDesiredPos
         .copy(phys.pos)
         .addScaledVector(this.tmpTanFwd, -chaseBack)
@@ -538,7 +604,7 @@ export class CameraAndPOVRig {
 
       this.tmpLookTarget
         .copy(phys.pos)
-        .addScaledVector(this.tmpTanFwd, 10)
+        .addScaledVector(this.tmpTanFwd, 10 - bearClose * 4.0)
         .addScaledVector(this.tmpUp, 0.75);
 
       if (this.snapCameraNextFrame) {
@@ -555,23 +621,35 @@ export class CameraAndPOVRig {
       this.camera.rotateZ(this.vorRoll);
     }
 
-    // Update Helmet Headlamp SpotLight + close-range fill light
+    // Far-reaching canyon headlamp + crisp foreground ski fill + volumetric POV beam cone
     if (this.helmetSpot.intensity > 0.1) {
       this.helmetSpot.position
         .copy(phys.pos)
-        .addScaledVector(this.tmpUp, 1.55)
-        .addScaledVector(this.tmpTanFwd, 0.1);
+        .addScaledVector(this.tmpUp, 1.58)
+        .addScaledVector(this.tmpTanFwd, 0.18);
 
       this.helmetTarget.position
         .copy(phys.pos)
-        .addScaledVector(this.tmpTanFwd, 36)
-        .addScaledVector(this.tmpUp, -1.8);
+        .addScaledVector(this.tmpTanFwd, 58)
+        .addScaledVector(this.tmpUp, -0.5);
       this.helmetTarget.updateMatrixWorld();
 
       this.headlampFillLight.position
         .copy(phys.pos)
-        .addScaledVector(this.tmpUp, 1.35)
-        .addScaledVector(this.tmpTanFwd, 1.6);
+        .addScaledVector(this.tmpUp, 0.85)
+        .addScaledVector(this.tmpTanFwd, 0.5);
+
+      const showBeam = this.beamAlpha > 0.01 && this.mode === 'pov';
+      this.headlampBeamMesh.visible = showBeam;
+      if (showBeam) {
+        this.headlampBeamMesh.position
+          .copy(phys.pos)
+          .addScaledVector(this.tmpUp, 1.38)
+          .addScaledVector(this.tmpTanFwd, 0.45);
+        this.headlampBeamMesh.lookAt(this.helmetTarget.position);
+      }
+    } else {
+      this.headlampBeamMesh.visible = false;
     }
   }
 
@@ -586,6 +664,18 @@ export class CameraAndPOVRig {
     this.suitPrimaryMat.dispose();
     this.suitSecondaryMat.dispose();
     this.suitAccentMat.dispose();
-    this.scene.remove(this.riderRoot, this.helmetSpot, this.helmetTarget, this.headlampFillLight);
+    for (const g of this.ownedGeometries) g.dispose();
+    for (const m of this.ownedMaterials) m.dispose();
+    this.ownedGeometries = [];
+    this.ownedMaterials = [];
+    this.headlampBeamMesh.geometry.dispose();
+    this.headlampBeamMat.dispose();
+    this.scene.remove(
+      this.riderRoot,
+      this.helmetSpot,
+      this.helmetTarget,
+      this.headlampFillLight,
+      this.headlampBeamMesh
+    );
   }
 }

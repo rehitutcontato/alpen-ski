@@ -36,6 +36,10 @@ export interface PineInstancingParts {
 
 export interface ChairliftParts {
   pylonTemplate: THREE.Group;
+  pylonPlinthGeo: THREE.BufferGeometry;
+  pylonSteelGeo: THREE.BufferGeometry;
+  pylonPlinthMat: THREE.Material;
+  pylonSteelMat: THREE.Material;
   gondolaTemplate: THREE.Group;
   sheaveHeight: number;
   cableHalfSpanX: number;
@@ -241,20 +245,25 @@ function createProceduralFallback(name: KnownModelName): THREE.Group {
     }
     case 'alpine-bear.glb': {
       const furMat = new THREE.MeshStandardMaterial({ color: 0x4a3121, roughness: 0.85 });
-      const body = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.85, 1.55), furMat);
-      body.position.set(0, 0.9, 0);
-      const head = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.55, 0.6), furMat);
-      head.position.set(0, 1.25, 0.92);
-      const snout = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.25, 0.3), darkMat);
-      snout.position.set(0, 1.15, 1.25);
-      g.add(body, head, snout);
+      const furParts: THREE.BufferGeometry[] = [];
+      const bodyGeo = new THREE.BoxGeometry(0.95, 0.85, 1.55);
+      bodyGeo.translate(0, 0.9, 0);
+      furParts.push(bodyGeo);
+      const headGeo = new THREE.BoxGeometry(0.62, 0.55, 0.6);
+      headGeo.translate(0, 1.25, -0.92);
+      furParts.push(headGeo);
       for (const lx of [-0.3, 0.3]) {
         for (const lz of [-0.5, 0.5]) {
-          const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.12, 0.62, 8), furMat);
-          leg.position.set(lx, 0.31, lz);
-          g.add(leg);
+          const legGeo = new THREE.CylinderGeometry(0.14, 0.12, 0.62, 8);
+          legGeo.translate(lx, 0.31, lz);
+          furParts.push(legGeo);
         }
       }
+      const furMesh = new THREE.Mesh(mergeSimpleParts(furParts), furMat);
+      for (const p of furParts) p.dispose();
+      const snout = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.25, 0.3), darkMat);
+      snout.position.set(0, 1.15, -1.25);
+      g.add(furMesh, snout);
       break;
     }
     case 'chairlift-tower.glb': {
@@ -271,36 +280,75 @@ function createProceduralFallback(name: KnownModelName): THREE.Group {
   return g;
 }
 
+function scallopSpruceCone(geo: THREE.ConeGeometry, height: number, radialMag: number, droopMag: number): void {
+  const pos = geo.attributes.position as THREE.BufferAttribute;
+  for (let i = 0; i < pos.count; i++) {
+    const vx = pos.getX(i);
+    const vy = pos.getY(i);
+    const vz = pos.getZ(i);
+    if (Math.hypot(vx, vz) > 0.001) {
+      const t = Math.max(0, Math.min(1, (vy + height * 0.5) / Math.max(0.001, height)));
+      const lower = Math.pow(1 - t, 1.25);
+      const lobe = Math.cos(Math.atan2(vx, vz) * 7);
+      const scaleR = 1 + lobe * radialMag * lower;
+      pos.setX(i, vx * scaleR);
+      pos.setZ(i, vz * scaleR);
+      pos.setY(i, vy - (lobe * 0.5 + 0.5) * droopMag * height * lower);
+    }
+  }
+}
+
+let cachedImmediatePineParts: PineInstancingParts | null = null;
+
 export function getImmediatePineParts(): PineInstancingParts {
+  if (cachedImmediatePineParts) return cachedImmediatePineParts;
+
   const scale = TARGET_DIMENSIONS['alpine-pine.glb'] / 4.32; // ~2.22x so trees match ~9.6m alpine pines
 
-  const trunkGeo = new THREE.ConeGeometry(0.28 * scale, 1.8 * scale, 7);
-  trunkGeo.translate(0, 0.9 * scale, 0);
+  const rawTrunk = new THREE.CylinderGeometry(0.08 * scale, 0.27 * scale, 2.55 * scale, 8);
+  rawTrunk.translate(0, 1.275 * scale, 0);
+  const trunkGeo = mergeSimpleParts([rawTrunk]);
+  rawTrunk.dispose();
 
   const foliageGeos: THREE.BufferGeometry[] = [];
   const snowGeos: THREE.BufferGeometry[] = [];
   const tiers = [
-    { r0: 1.15, h: 1.25, z0: 0.95 },
-    { r0: 0.95, h: 1.15, z0: 1.80 },
-    { r0: 0.72, h: 1.05, z0: 2.60 },
-    { r0: 0.45, h: 0.95, z0: 3.35 },
+    { r0: 1.32, h: 1.05, z0: 0.72 },
+    { r0: 1.16, h: 1.0, z0: 1.26 },
+    { r0: 0.98, h: 0.94, z0: 1.78 },
+    { r0: 0.8, h: 0.88, z0: 2.28 },
+    { r0: 0.62, h: 0.82, z0: 2.75 },
+    { r0: 0.44, h: 0.76, z0: 3.19 },
+    { r0: 0.26, h: 0.68, z0: 3.6 },
   ];
-  for (const t of tiers) {
-    const fg = new THREE.ConeGeometry(t.r0 * scale, t.h * scale, 9);
+
+  tiers.forEach((t, idx) => {
+    const fHeight = t.h * scale;
+    const fg = new THREE.ConeGeometry(t.r0 * scale, fHeight, 14, 1);
+    scallopSpruceCone(fg, fHeight, 0.24, 0.16);
+    fg.rotateY(idx * 0.44);
     fg.translate(0, (t.z0 + t.h * 0.5) * scale, 0);
     foliageGeos.push(fg);
 
-    const sg = new THREE.ConeGeometry(t.r0 * 0.92 * scale, t.h * 0.38 * scale, 9);
-    sg.translate(0, (t.z0 + t.h * 0.74) * scale, 0);
+    const sHeight = t.h * 0.4 * scale;
+    const sg = new THREE.ConeGeometry(t.r0 * 0.94 * scale, sHeight, 14, 1);
+    scallopSpruceCone(sg, sHeight, 0.22, 0.14);
+    sg.rotateY(idx * 0.44);
+    sg.translate(0, (t.z0 + t.h * 0.76) * scale, 0);
     snowGeos.push(sg);
-  }
+  });
 
   const foliageGeo = mergeSimpleParts(foliageGeos);
   const snowGeo = mergeSimpleParts(snowGeos);
   for (const g of foliageGeos) g.dispose();
   for (const g of snowGeos) g.dispose();
 
-  return { trunkGeo, foliageGeo, snowGeo };
+  cachedImmediatePineParts = { trunkGeo, foliageGeo, snowGeo };
+  return {
+    trunkGeo: cachedImmediatePineParts.trunkGeo.clone(),
+    foliageGeo: cachedImmediatePineParts.foliageGeo.clone(),
+    snowGeo: cachedImmediatePineParts.snowGeo.clone(),
+  };
 }
 
 export function tintEquipmentInstance(
@@ -326,19 +374,78 @@ export function tintEquipmentInstance(
       n.includes('lev_rings')
     ) {
       cloned.color.copy(accentColor);
-      cloned.roughness = 0.24;
-      cloned.metalness = category === 'hover' ? 0.2 : 0.45;
-      cloned.envMapIntensity = 1.25;
+      cloned.roughness = 0.2;
+      cloned.metalness = category === 'hover' ? 0.25 : 0.48;
+      cloned.envMapIntensity = 1.3;
       if (category === 'hover') {
         cloned.emissive.copy(accentColor);
         cloned.emissiveIntensity = 2.2;
       }
     } else if (n.includes('edge') || n.includes('binding') || n.includes('aero_deck')) {
       cloned.metalness = Math.max(cloned.metalness, 0.88);
-      cloned.roughness = Math.min(cloned.roughness, 0.22);
-      cloned.envMapIntensity = 1.35;
+      cloned.roughness = Math.min(cloned.roughness, 0.2);
+      cloned.envMapIntensity = 1.4;
     } else {
-      cloned.envMapIntensity = 1.15;
+      cloned.roughness = Math.min(cloned.roughness, 0.34);
+      cloned.envMapIntensity = 1.2;
+    }
+
+    // Procedural alpine snow-frost dusting on top decks, tips & tail edges
+    const isTopDeck = !n.includes('binding');
+    if (isTopDeck) {
+      cloned.onBeforeCompile = (shader) => {
+        shader.vertexShader =
+          'varying vec3 vGearLocalPos;\nvarying vec3 vGearObjNorm;\n' +
+          shader.vertexShader.replace(
+            '#include <begin_vertex>',
+            `#include <begin_vertex>
+             vGearLocalPos = position;
+             vGearObjNorm = normalize(normal + vec3(1e-5));`
+          );
+        shader.fragmentShader =
+          'varying vec3 vGearLocalPos;\nvarying vec3 vGearObjNorm;\n' +
+          `float gearHash21(vec2 p) {
+             p = fract(p * vec2(127.1, 311.7));
+             p += dot(p, p + 34.12);
+             return fract(p.x * p.y);
+           }
+           float gearNoise2(vec2 p) {
+             vec2 i = floor(p);
+             vec2 f = fract(p);
+             vec2 u = f * f * (3.0 - 2.0 * f);
+             return mix(
+               mix(gearHash21(i), gearHash21(i + vec2(1.0, 0.0)), u.x),
+               mix(gearHash21(i + vec2(0.0, 1.0)), gearHash21(i + vec2(1.0, 1.0)), u.x),
+               u.y
+             );
+           }\n` +
+          shader.fragmentShader
+            .replace(
+              '#include <color_fragment>',
+              `#include <color_fragment>
+               float topFace = smoothstep(0.45, 0.88, abs(vGearObjNorm.y));
+               float edgeMask = smoothstep(0.036, 0.064, abs(vGearLocalPos.x));
+               float tipZone = smoothstep(0.68, 0.85, abs(vGearLocalPos.z));
+               float frostPat = gearNoise2(vGearLocalPos.xz * 95.0) * 0.6 + gearNoise2(vGearLocalPos.xz * 210.0) * 0.4;
+               float edgeRim = step(0.036, abs(vGearLocalPos.x)) * edgeMask * smoothstep(0.72, 0.90, frostPat);
+               float tipFrost = tipZone * (0.28 + 0.72 * frostPat) * 0.36;
+               float frostMask = clamp(max(edgeRim * 0.28, tipFrost), 0.0, 0.38) * topFace;
+               diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.93, 0.97, 1.0), frostMask);`
+            )
+            .replace(
+              '#include <roughnessmap_fragment>',
+              `#include <roughnessmap_fragment>
+               float rTop = smoothstep(0.45, 0.88, abs(vGearObjNorm.y));
+               float rEdgeMask = smoothstep(0.036, 0.064, abs(vGearLocalPos.x));
+               float rTipZone = smoothstep(0.68, 0.85, abs(vGearLocalPos.z));
+               float rPat = gearNoise2(vGearLocalPos.xz * 95.0) * 0.6 + gearNoise2(vGearLocalPos.xz * 210.0) * 0.4;
+               float rEdgeRim = step(0.036, abs(vGearLocalPos.x)) * rEdgeMask * smoothstep(0.72, 0.90, rPat);
+               float rTipFrost = rTipZone * (0.28 + 0.72 * rPat) * 0.36;
+               float rFrost = clamp(max(rEdgeRim * 0.28, rTipFrost), 0.0, 0.38) * rTop;
+               roughnessFactor = mix(roughnessFactor, 0.86, rFrost);`
+            );
+      };
+      cloned.customProgramCacheKey = () => 'alpen-gear-frost-v3';
     }
 
     mesh.material = cloned;
@@ -351,6 +458,7 @@ export class ModelLoader {
   private loader = new GLTFLoader();
   private rawCache = new Map<KnownModelName, Promise<THREE.Group | null>>();
   private normalizedCache = new Map<KnownModelName, Promise<THREE.Group>>();
+  private fallbackCache = new Map<KnownModelName, THREE.Group>();
   private pinePartsCache: Promise<PineInstancingParts> | null = null;
   private chairliftPartsCache: Promise<ChairliftParts> | null = null;
 
@@ -410,60 +518,28 @@ export class ModelLoader {
   }
 
   getImmediateFallback(name: KnownModelName): THREE.Group {
-    const alignBottom =
-      name !== 'ski-carve.glb' &&
-      name !== 'snowboard.glb' &&
-      name !== 'splitboard.glb' &&
-      name !== 'hoverboard.glb';
-    return normalizeGroup(createProceduralFallback(name), TARGET_DIMENSIONS[name], alignBottom);
+    let tpl = this.fallbackCache.get(name);
+    if (!tpl) {
+      const alignBottom =
+        name !== 'ski-carve.glb' &&
+        name !== 'snowboard.glb' &&
+        name !== 'splitboard.glb' &&
+        name !== 'hoverboard.glb';
+      tpl = normalizeGroup(createProceduralFallback(name), TARGET_DIMENSIONS[name], alignBottom);
+      this.fallbackCache.set(name, tpl);
+    }
+    return tpl.clone(true);
   }
 
   getPineInstancingParts(): Promise<PineInstancingParts> {
-    if (this.pinePartsCache) return this.pinePartsCache;
-
-    this.pinePartsCache = this.loadTemplate('alpine-pine.glb').then((pine) => {
-      pine.updateMatrixWorld(true);
-      const invRoot = new THREE.Matrix4().copy(pine.matrixWorld).invert();
-
-      const trunkGeos: THREE.BufferGeometry[] = [];
-      const foliageGeos: THREE.BufferGeometry[] = [];
-      const snowGeos: THREE.BufferGeometry[] = [];
-
-      pine.traverse((obj) => {
-        if (!(obj as THREE.Mesh).isMesh) return;
-        const mesh = obj as THREE.Mesh;
-        const relMat = new THREE.Matrix4().multiplyMatrices(invRoot, mesh.matrixWorld);
-        const geo = mesh.geometry.clone();
-        geo.applyMatrix4(relMat);
-        if (!geo.getAttribute('normal')) {
-          geo.computeVertexNormals();
-        }
-
-        const n = mesh.name.toLowerCase();
-        if (n.includes('trunk') || n.includes('bark')) {
-          trunkGeos.push(geo);
-        } else if (n.includes('snow')) {
-          snowGeos.push(geo);
-        } else {
-          foliageGeos.push(geo);
-        }
-      });
-
-      if (trunkGeos.length === 0 || foliageGeos.length === 0 || snowGeos.length === 0) {
-        for (const g of [...trunkGeos, ...foliageGeos, ...snowGeos]) g.dispose();
-        return getImmediatePineParts();
-      }
-
-      const result: PineInstancingParts = {
-        trunkGeo: mergeSimpleParts(trunkGeos),
-        foliageGeo: mergeSimpleParts(foliageGeos),
-        snowGeo: mergeSimpleParts(snowGeos),
-      };
-      for (const g of [...trunkGeos, ...foliageGeos, ...snowGeos]) g.dispose();
-      return result;
-    });
-
-    return this.pinePartsCache;
+    if (!this.pinePartsCache) {
+      this.pinePartsCache = Promise.resolve(getImmediatePineParts());
+    }
+    return this.pinePartsCache.then((parts) => ({
+      trunkGeo: parts.trunkGeo.clone(),
+      foliageGeo: parts.foliageGeo.clone(),
+      snowGeo: parts.snowGeo.clone(),
+    }));
   }
 
   getChairliftParts(): Promise<ChairliftParts> {
@@ -528,6 +604,38 @@ export class ModelLoader {
         -pylonCenter.z * scale
       );
       pylonTemplate.add(pylonGroup);
+
+      // Build instancing-ready baked geometries for plinth & galvanized steel
+      pylonTemplate.updateMatrixWorld(true);
+      const plinthGeos: THREE.BufferGeometry[] = [];
+      const steelGeos: THREE.BufferGeometry[] = [];
+      let pylonPlinthMat: THREE.Material = new THREE.MeshStandardMaterial({
+        color: 0x64748b,
+        roughness: 0.85,
+      });
+      let pylonSteelMat: THREE.Material = new THREE.MeshStandardMaterial({
+        color: 0x94a3b8,
+        metalness: 0.84,
+        roughness: 0.32,
+      });
+      for (const child of pylonGroup.children) {
+        if (!(child as THREE.Mesh).isMesh) continue;
+        const m = child as THREE.Mesh;
+        const baked = m.geometry.clone();
+        baked.applyMatrix4(m.matrixWorld);
+        if (m.name.toLowerCase().includes('plinth')) {
+          plinthGeos.push(baked);
+          pylonPlinthMat = m.material as THREE.Material;
+        } else {
+          steelGeos.push(baked);
+          pylonSteelMat = m.material as THREE.Material;
+        }
+      }
+      const pylonPlinthGeo =
+        plinthGeos.length > 0 ? mergeSimpleParts(plinthGeos) : new THREE.BoxGeometry(1.1, 1.4, 1.1);
+      const pylonSteelGeo =
+        steelGeos.length > 0 ? mergeSimpleParts(steelGeos) : new THREE.CylinderGeometry(0.28, 0.44, targetHeight, 8);
+      for (const g of [...plinthGeos, ...steelGeos]) g.dispose();
 
       // Measure cable attachment X & sheave height from raw cable meshes or pylon top
       let sheaveHeight = targetHeight * 0.99;
@@ -594,6 +702,10 @@ export class ModelLoader {
 
       return {
         pylonTemplate,
+        pylonPlinthGeo,
+        pylonSteelGeo,
+        pylonPlinthMat,
+        pylonSteelMat,
         gondolaTemplate,
         sheaveHeight,
         cableHalfSpanX,
@@ -605,6 +717,7 @@ export class ModelLoader {
 
   private createFallbackChairliftParts(targetHeight: number): ChairliftParts {
     const steelMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.85, roughness: 0.3 });
+    const plinthMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.86 });
     const glassMat = new THREE.MeshPhysicalMaterial({
       color: 0x1e3a5f,
       metalness: 0.15,
@@ -615,11 +728,19 @@ export class ModelLoader {
     });
 
     const pylonTemplate = new THREE.Group();
-    const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.45, targetHeight, 10), steelMat);
-    mast.position.y = targetHeight * 0.5;
-    const arm = new THREE.Mesh(new THREE.BoxGeometry(6.8, 0.36, 0.42), steelMat);
-    arm.position.y = targetHeight - 0.3;
-    pylonTemplate.add(mast, arm);
+    const plinthGeo = new THREE.BoxGeometry(1.1, 1.4, 1.1);
+    plinthGeo.translate(0, 0.7, 0);
+    const mastGeo = new THREE.CylinderGeometry(0.28, 0.45, targetHeight, 10);
+    mastGeo.translate(0, targetHeight * 0.5, 0);
+    const armGeo = new THREE.BoxGeometry(6.8, 0.36, 0.42);
+    armGeo.translate(0, targetHeight - 0.3, 0);
+    const pylonSteelGeo = mergeSimpleParts([mastGeo, armGeo]);
+    mastGeo.dispose();
+    armGeo.dispose();
+
+    const plinth = new THREE.Mesh(plinthGeo, plinthMat);
+    const steelMesh = new THREE.Mesh(pylonSteelGeo, steelMat);
+    pylonTemplate.add(plinth, steelMesh);
 
     const gondolaTemplate = new THREE.Group();
     const hanger = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 2.8, 8), steelMat);
@@ -632,6 +753,10 @@ export class ModelLoader {
 
     return {
       pylonTemplate,
+      pylonPlinthGeo: plinthGeo.clone(),
+      pylonSteelGeo: pylonSteelGeo.clone(),
+      pylonPlinthMat: plinthMat,
+      pylonSteelMat: steelMat,
       gondolaTemplate,
       sheaveHeight: targetHeight - 0.15,
       cableHalfSpanX: 3.3,

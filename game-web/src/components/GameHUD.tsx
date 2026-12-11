@@ -106,7 +106,24 @@ export const GameHUD: React.FC<GameHUDProps> = ({
             </div>
           )}
 
-          {telemetry.bearWarning && !telemetry.crashed && (
+          {telemetry.nightChaserDistanceM != null && !telemetry.crashed && (
+            <div
+              className="alpen-badge"
+              style={{
+                background: 'rgba(185, 28, 28, 0.92)',
+                borderColor: '#fecaca',
+                color: '#fff',
+                padding: '6px 14px',
+                fontSize: '0.78rem',
+                fontWeight: 700,
+              }}
+            >
+              <AlertTriangle size={15} />
+              <span>URSO NA SUA COLA ({telemetry.nightChaserDistanceM}m)! ACELERE [W/SHIFT]</span>
+            </div>
+          )}
+
+          {telemetry.bearWarning && telemetry.nightChaserDistanceM == null && !telemetry.crashed && (
             <div
               className="alpen-badge"
               style={{

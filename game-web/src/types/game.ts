@@ -172,6 +172,7 @@ export interface TelemetrySnapshot {
   missionComplete: boolean;
   crevasseWarning: boolean;
   bearWarning: boolean;
+  nightChaserDistanceM?: number | null;
   hazardBanner: string | null;
   crashed: boolean;
   crashReason: string | null;

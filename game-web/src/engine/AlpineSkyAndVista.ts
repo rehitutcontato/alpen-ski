@@ -30,7 +30,7 @@ const PALETTES: Record<TimeOfDay, AtmospherePalette> = {
   dia: {
     zenith: 0x0a3875,
     upperSky: 0x1e6bb8,
-    horizon: 0xaed4f4,
+    horizon: 0xb6d8f6,
     nadir: 0xcbe2f5,
     sunDisc: 0xfffbeb,
     sunHalo: 0xffe8b8,
@@ -39,89 +39,89 @@ const PALETTES: Record<TimeOfDay, AtmospherePalette> = {
     starStrength: 0.0,
     cloudTint: 0xe6f1fc,
     cloudHighlight: 0xffffff,
-    cloudAlpha: 0.42,
-    cloudSeaDark: 0x99b8d9,
+    cloudAlpha: 0.44,
+    cloudSeaDark: 0xa2c0e0,
     cloudSeaBright: 0xf8fbff,
-    cloudSeaAlpha: 0.72,
+    cloudSeaAlpha: 0.78,
     mtnSnow: 0xf6faff,
-    mtnRock: 0x222c3b,
-    mtnRim: 0xfff5e0,
-    mtnAmbient: 0x7398c4,
-    mtnHaze: 0xa8cceb,
-    mtnHazeMid: 0.15,
-    mtnHazeFar: 0.34,
+    mtnRock: 0x3b4d66,
+    mtnRim: 0xfff6e5,
+    mtnAmbient: 0x7ba2cf,
+    mtnHaze: 0xb8d8f4,
+    mtnHazeMid: 0.12,
+    mtnHazeFar: 0.28,
   },
   entardecer: {
-    zenith: 0x1a203e,
-    upperSky: 0x454a74,
-    horizon: 0xf6a273,
+    zenith: 0x171d3a,
+    upperSky: 0x454976,
+    horizon: 0xf7a272,
     nadir: 0xd98468,
     sunDisc: 0xfff0c2,
-    sunHalo: 0xff934f,
-    sunHaloPower: 8.5,
-    sunDiscSize: 0.9988,
-    starStrength: 0.03,
-    cloudTint: 0x8f6b88,
-    cloudHighlight: 0xffbb86,
-    cloudAlpha: 0.56,
-    cloudSeaDark: 0x7a6578,
-    cloudSeaBright: 0xffbf94,
-    cloudSeaAlpha: 0.84,
-    mtnSnow: 0xffd2b8,
-    mtnRock: 0x2c2432,
-    mtnRim: 0xff8c52,
-    mtnAmbient: 0x5c5c7a,
-    mtnHaze: 0xe49c7b,
-    mtnHazeMid: 0.20,
-    mtnHazeFar: 0.42,
+    sunHalo: 0xff8d47,
+    sunHaloPower: 8.0,
+    sunDiscSize: 0.9987,
+    starStrength: 0.04,
+    cloudTint: 0x916a86,
+    cloudHighlight: 0xffbe88,
+    cloudAlpha: 0.58,
+    cloudSeaDark: 0xb87e78,
+    cloudSeaBright: 0xffd5b8,
+    cloudSeaAlpha: 0.86,
+    mtnSnow: 0xffe4d6,
+    mtnRock: 0x464969,
+    mtnRim: 0xffad78,
+    mtnAmbient: 0x6f739c,
+    mtnHaze: 0xe09e84,
+    mtnHazeMid: 0.16,
+    mtnHazeFar: 0.34,
   },
   'noite-iluminada': {
     zenith: 0x050b18,
-    upperSky: 0x0d1c38,
+    upperSky: 0x0d1d3b,
     horizon: 0x223c64,
     nadir: 0x101c30,
-    sunDisc: 0xe2eeff,
+    sunDisc: 0xe8f2ff,
     sunHalo: 0x6ba6ff,
     sunHaloPower: 18.0,
     sunDiscSize: 0.9993,
-    starStrength: 0.85,
+    starStrength: 0.88,
     cloudTint: 0x1e3557,
-    cloudHighlight: 0x6289bd,
-    cloudAlpha: 0.34,
-    cloudSeaDark: 0x15253d,
-    cloudSeaBright: 0x456b99,
-    cloudSeaAlpha: 0.62,
-    mtnSnow: 0xbcd6f6,
-    mtnRock: 0x162030,
-    mtnRim: 0x7ab4f8,
-    mtnAmbient: 0x355078,
-    mtnHaze: 0x1c3152,
-    mtnHazeMid: 0.30,
-    mtnHazeFar: 0.54,
+    cloudHighlight: 0x6b94cc,
+    cloudAlpha: 0.36,
+    cloudSeaDark: 0x182b47,
+    cloudSeaBright: 0x527eb5,
+    cloudSeaAlpha: 0.68,
+    mtnSnow: 0xc8e0ff,
+    mtnRock: 0x223552,
+    mtnRim: 0x9ec6ff,
+    mtnAmbient: 0x4b6fa1,
+    mtnHaze: 0x182b49,
+    mtnHazeMid: 0.18,
+    mtnHazeFar: 0.34,
   },
   'noite-tenebrosa': {
     zenith: 0x010308,
-    upperSky: 0x030813,
-    horizon: 0x0a1426,
+    upperSky: 0x030814,
+    horizon: 0x081324,
     nadir: 0x03060c,
-    sunDisc: 0x0a1324,
-    sunHalo: 0x081120,
-    sunHaloPower: 28.0,
-    sunDiscSize: 0.9999,
+    sunDisc: 0xdbeafe,
+    sunHalo: 0x3b639c,
+    sunHaloPower: 22.0,
+    sunDiscSize: 0.99945,
     starStrength: 1.0,
-    cloudTint: 0x0a1220,
-    cloudHighlight: 0x1f334f,
-    cloudAlpha: 0.20,
-    cloudSeaDark: 0x050912,
-    cloudSeaBright: 0x142236,
-    cloudSeaAlpha: 0.30,
-    mtnSnow: 0x5c7ca3,
-    mtnRock: 0x090d16,
-    mtnRim: 0x3b6194,
-    mtnAmbient: 0x162438,
-    mtnHaze: 0x091120,
-    mtnHazeMid: 0.25,
-    mtnHazeFar: 0.46,
+    cloudTint: 0x0a1322,
+    cloudHighlight: 0x243b5c,
+    cloudAlpha: 0.24,
+    cloudSeaDark: 0x050a14,
+    cloudSeaBright: 0x1a2c47,
+    cloudSeaAlpha: 0.42,
+    mtnSnow: 0x4c6d96,
+    mtnRock: 0x101b2e,
+    mtnRim: 0x6d9fd9,
+    mtnAmbient: 0x1f3350,
+    mtnHaze: 0x050b16,
+    mtnHazeMid: 0.16,
+    mtnHazeFar: 0.30,
   },
 };
 
@@ -146,17 +146,22 @@ function vnoise(x: number, z: number): number {
 
 function ridgedMtnNoise(x: number, z: number): number {
   let sum = 0;
-  let amp = 0.56;
+  let amp = 0.58;
   let freq = 1.0;
   let weight = 1.0;
-  for (let i = 0; i < 4; i++) {
-    const n = vnoise(x * freq, z * freq) * 2 - 1;
-    let signal = 1.0 - Math.abs(n);
-    signal = signal * signal * weight;
-    weight = Math.min(1.0, Math.max(0.15, signal * 1.65));
+  const wx = (vnoise(x * 0.75 + 4.1, z * 0.75 - 2.3) - 0.5) * 0.35;
+  const wz = (vnoise(x * 0.75 - 5.7, z * 0.75 + 6.4) - 0.5) * 0.35;
+  const sx = x + wx;
+  const sz = z + wz;
+
+  for (let i = 0; i < 3; i++) {
+    const n = vnoise(sx * freq, sz * freq) * 2 - 1;
+    let signal = Math.pow(Math.max(0.0001, 1.0 - Math.abs(n)), 1.38);
+    signal *= weight;
+    weight = Math.min(1.0, Math.max(0.18, signal * 1.55));
     sum += signal * amp;
-    freq *= 2.08;
-    amp *= 0.48;
+    freq *= 2.02;
+    amp *= 0.46;
   }
   return sum;
 }
@@ -168,10 +173,10 @@ function createSkyMaterial(): THREE.ShaderMaterial {
     fog: false,
     uniforms: {
       uTime: { value: 0 },
-      uSunDir: { value: new THREE.Vector3(-0.35, 0.45, -0.82).normalize() },
+      uSunDir: { value: new THREE.Vector3(-0.74, 0.39, -0.55).normalize() },
       uZenithColor: { value: new THREE.Color(0x0a3875) },
       uUpperSkyColor: { value: new THREE.Color(0x1e6bb8) },
-      uHorizonColor: { value: new THREE.Color(0xaed4f4) },
+      uHorizonColor: { value: new THREE.Color(0xb6d8f6) },
       uNadirColor: { value: new THREE.Color(0xcbe2f5) },
       uSunDiscColor: { value: new THREE.Color(0xfffbeb) },
       uSunHaloColor: { value: new THREE.Color(0xffe8b8) },
@@ -180,7 +185,7 @@ function createSkyMaterial(): THREE.ShaderMaterial {
       uStarStrength: { value: 0.0 },
       uCloudTint: { value: new THREE.Color(0xe6f1fc) },
       uCloudHighlight: { value: new THREE.Color(0xffffff) },
-      uCloudAlpha: { value: 0.42 },
+      uCloudAlpha: { value: 0.44 },
       uBlizzardMix: { value: 0.0 },
     },
     vertexShader: /* glsl */ `
@@ -247,12 +252,12 @@ function createSkyMaterial(): THREE.ShaderMaterial {
         vec3 dir = normalize(vWorldDir + vec3(1e-5));
         float y = dir.y;
 
-        // Multi-stop vertical gradient
+        // Multi-stop vertical atmospheric gradient
         vec3 sky = mix(uNadirColor, uHorizonColor, smoothstep(-0.22, 0.02, y));
         sky = mix(sky, uUpperSkyColor, smoothstep(0.01, 0.28, y));
         sky = mix(sky, uZenithColor, smoothstep(0.24, 0.85, y));
 
-        // Sun / Moon disc & atmospheric scattering halo
+        // Sun / Moon disc & Mie scattering halo
         vec3 sunDir = normalize(uSunDir + vec3(1e-5));
         float sunDot = max(0.0, dot(dir, sunDir));
         float halo = pow(max(0.0001, sunDot), uSunHaloPower) * 0.55;
@@ -261,9 +266,19 @@ function createSkyMaterial(): THREE.ShaderMaterial {
         sky += uSunHaloColor * (halo + wideGlow) * (1.0 - uBlizzardMix * 0.72);
         sky = mix(sky, uSunDiscColor, disc * (1.0 - uBlizzardMix * 0.85));
 
-        // Procedural alpine stars + Milky Way glow at night
+        // Subtle diagonal Milky Way star-dust band on clear night skies
+        if (uStarStrength > 0.4 && y > -0.02) {
+          float milkyAxis = abs(dir.x * 0.62 - dir.y * 0.58 + dir.z * 0.52);
+          float bandMask = (1.0 - smoothstep(0.04, 0.34, milkyAxis)) * smoothstep(0.02, 0.22, y);
+          float mwNoise = fbm2(dir.xz * 3.8 + vec2(dir.y * 4.2, 2.7));
+          float mwRift = smoothstep(0.32, 0.78, mwNoise);
+          float mwStrength = bandMask * mwRift * uStarStrength * (1.0 - uBlizzardMix * 0.92);
+          sky += mix(vec3(0.06, 0.11, 0.22), vec3(0.16, 0.26, 0.42), mwRift) * mwStrength * 0.75;
+        }
+
+        // Procedural alpine stars at night
         if (uStarStrength > 0.01 && y > -0.02) {
-          float starVis = smoothstep(-0.01, 0.18, y) * uStarStrength * (1.0 - uBlizzardMix * 0.9);
+          float starVis = smoothstep(-0.01, 0.16, y) * uStarStrength * (1.0 - uBlizzardMix * 0.9);
           vec3 gridFine = dir * 240.0;
           vec3 cellFine = floor(gridFine);
           vec3 fracFine = fract(gridFine) - 0.5;
@@ -327,48 +342,49 @@ function createMountainRingGeometry(
     const rt = ir / radialSegs; // 0 = inner, 1 = outer
     const r = THREE.MathUtils.lerp(rInner, rOuter, rt);
 
-    // Mountain envelope rises steeply from inner skirt, peaks in middle-outer, drops at outer skirt
-    let profileEnv = 1.0;
-    if (ir === 0) {
-      profileEnv = -0.35; // underground skirt
-    } else if (ir === rows - 1) {
-      profileEnv = -0.25; // outer skirt
-    } else {
-      const innerRamp = Math.min(1, rt / 0.28);
-      const outerDrop = 1 - Math.pow(Math.max(0, (rt - 0.72) / 0.28), 1.5);
-      profileEnv = Math.pow(innerRamp, 0.85) * outerDrop;
-    }
+    // Smooth 3D pyramidal alpine massif envelope (0 at skirts, rising naturally to crest)
+    const profileEnv =
+      ir === 0 || ir === rows - 1
+        ? 0
+        : Math.pow(Math.max(0.0001, Math.sin(rt * Math.PI)), 1.32);
 
     for (let ia = 0; ia < cols; ia++) {
-      // Exact wrap at seam ia === angularSegs
       const wrappedIa = ia % angularSegs;
       const ang = (wrappedIa / angularSegs) * Math.PI * 2;
-      // ang = 0 -> -Z straight ahead downhill!
+      // ang = 0 -> -Z straight ahead downhill
       const dx = Math.sin(ang);
       const dz = -Math.cos(ang);
       const x = dx * r;
       const z = dz * r;
 
-      // Sculpt valley corridor opening ahead (ang ~ 0) for mid ring, massive alpine amphitheater on far ring
-      const aheadCos = Math.cos(ang); // +1 straight ahead (-Z), -1 behind (+Z)
+      const aheadCos = Math.cos(ang);
+      const spread = Math.abs(Math.sin(ang));
+      const corridorClear =
+        seedOffset < 10 && aheadCos > 0
+          ? Math.min(1, Math.pow(Math.max(0.0001, spread / 0.50), 1.85))
+          : 1.0;
       const valleyChannel =
         seedOffset < 10
-          ? 0.28 + 0.72 * Math.min(1, Math.pow(Math.abs(Math.sin(ang * 0.5)) * 2.1, 1.25))
-          : 0.76 + 0.24 * (1 - Math.max(0, aheadCos) * 0.5);
+          ? corridorClear * (0.45 + 0.55 * Math.min(1, spread * 1.6))
+          : 0.78 + 0.22 * (1 - Math.max(0, aheadCos) * 0.42);
 
-      const n1 = ridgedMtnNoise(dx * 3.1 + seedOffset, dz * 3.1 + seedOffset * 0.7);
-      const n2 = ridgedMtnNoise(dx * 6.5 - seedOffset * 0.4, dz * 6.5 + seedOffset);
-      const ridgeH = (n1 * 0.74 + n2 * 0.26) * heightScale * valleyChannel;
+      const rScale = 2.5 + rt * 1.65;
+      const rx = dx * rScale + seedOffset;
+      const rz = dz * rScale + seedOffset * 0.7;
+      const n1 = ridgedMtnNoise(rx, rz);
+      const n2 = ridgedMtnNoise(rx * 2.15 - seedOffset * 0.4, rz * 2.15 + seedOffset);
+      const n3 = ridgedMtnNoise(rx * 4.35 + seedOffset * 1.1, rz * 4.35 - seedOffset * 0.8);
+      const combined = n1 * 0.56 + n2 * 0.28 + n3 * 0.16;
+      const ridgeH = Math.pow(Math.max(0.001, combined), 1.24) * heightScale * 1.32 * valleyChannel;
 
-      let y = baseElevation + ridgeH * profileEnv;
-      if (ir === 0) y = baseElevation - 420;
-      if (ir === rows - 1) y = baseElevation - 240;
+      let y = baseElevation + ridgeH * profileEnv - (1 - corridorClear) * 240;
+      if (ir === 0 || ir === rows - 1) y = baseElevation - 190;
 
       const idx = ir * cols + ia;
       positions[idx * 3] = x;
       positions[idx * 3 + 1] = y;
       positions[idx * 3 + 2] = z;
-      heightsNorm[idx] = Math.min(1, Math.max(0, (ridgeH * profileEnv) / heightScale));
+      heightsNorm[idx] = Math.min(1, Math.max(0, (ridgeH * profileEnv) / Math.max(1, heightScale * 1.15)));
     }
   }
 
@@ -378,7 +394,6 @@ function createMountainRingGeometry(
       const b = a + 1;
       const c = (ir + 1) * cols + ia;
       const d = c + 1;
-      // Inward-facing triangles (visible from center looking outward)
       indices.push(a, b, c, b, d, c);
     }
   }
@@ -410,12 +425,12 @@ function createMountainMaterial(hazeMixDefault: number): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     fog: false,
     uniforms: {
-      uSunDir: { value: new THREE.Vector3(-0.35, 0.45, -0.82).normalize() },
-      uSnowColor: { value: new THREE.Color(0xf6faff) },
-      uRockColor: { value: new THREE.Color(0x2f3b4c) },
+      uSunDir: { value: new THREE.Vector3(-0.74, 0.39, -0.55).normalize() },
+      uSnowColor: { value: new THREE.Color(0xf8fbff) },
+      uRockColor: { value: new THREE.Color(0x1f2a38) },
       uRimColor: { value: new THREE.Color(0xfff5e0) },
-      uAmbientColor: { value: new THREE.Color(0x7398c4) },
-      uHazeColor: { value: new THREE.Color(0xa8cceb) },
+      uAmbientColor: { value: new THREE.Color(0x6f94c2) },
+      uHazeColor: { value: new THREE.Color(0xb2d4f2) },
       uHazeMix: { value: hazeMixDefault },
     },
     vertexShader: /* glsl */ `
@@ -424,7 +439,7 @@ function createMountainMaterial(hazeMixDefault: number): THREE.ShaderMaterial {
       varying vec3 vLocalPos;
       varying float vHeightNorm;
       void main() {
-        vWorldNormal = normalize(mat3(modelMatrix) * normal);
+        vWorldNormal = normalize(mat3(modelMatrix) * normal + vec3(1e-5));
         vLocalPos = position;
         vHeightNorm = aHeightNorm;
         gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
@@ -460,36 +475,99 @@ function createMountainMaterial(hazeMixDefault: number): THREE.ShaderMaterial {
         );
       }
 
+      float fbmRot(vec2 p) {
+        float v = 0.0;
+        float a = 0.5;
+        mat2 m = mat2(0.80, -0.60, 0.60, 0.80);
+        for (int i = 0; i < 4; i++) {
+          v += a * vnoise(p);
+          p = m * p * 2.04 + vec2(11.7, 23.3);
+          a *= 0.5;
+        }
+        return v;
+      }
+
+      float ridgedRock(vec2 p) {
+        float v = 0.0;
+        float a = 0.55;
+        mat2 m = mat2(0.80, -0.60, 0.60, 0.80);
+        for (int i = 0; i < 3; i++) {
+          float n = 1.0 - abs(vnoise(p) * 2.0 - 1.0);
+          v += a * n * n;
+          p = m * p * 2.12 + vec2(7.3, 19.1);
+          a *= 0.48;
+        }
+        return v;
+      }
+
       void main() {
-        vec3 N = normalize(vWorldNormal + vec3(1e-5));
-        vec3 L = normalize(uSunDir + vec3(1e-5));
+        vec3 baseN = normalize(vWorldNormal + vec3(1e-5));
+        float az = atan(vLocalPos.z, vLocalPos.x);
+        vec2 gullyUv = vec2(az * 24.0, vLocalPos.y * 0.0042);
+        float couloir = ridgedRock(gullyUv);
+        float crag = fbmRot(vec2(az * 46.0 + vLocalPos.y * 0.005, vLocalPos.y * 0.011));
+        float strata = fbmRot(vec2(az * 10.0, vLocalPos.y * 0.020 + couloir * 0.9));
+
+        float bx = ridgedRock(gullyUv + vec2(0.06, 0.0)) - couloir;
+        float by = ridgedRock(gullyUv + vec2(0.0, 0.06)) - couloir;
+        vec3 N = normalize(baseN + vec3(-bx * 0.28, -by * 0.14, bx * 0.18) + vec3(1e-5));
+
+        vec3 L = normalize(vec3(uSunDir.x, max(0.28, uSunDir.y), abs(uSunDir.z) * 0.56) + vec3(1e-5));
         vec3 V = normalize(-vLocalPos + vec3(1e-5));
 
-        // Procedural rock striations & snow couloir veins
-        float detail = vnoise(vLocalPos.xz * 0.015 + vec2(0.0, vLocalPos.y * 0.025));
-        float strata = vnoise(vec2(vLocalPos.x * 0.008 + vLocalPos.z * 0.008, vLocalPos.y * 0.04));
-
-        // Snow clings to gentler slopes and high alpine summits; steep faces expose dark granite
-        float slopeSnow = smoothstep(0.46, 0.72, N.y + (detail - 0.5) * 0.16);
-        float summitSnow = smoothstep(0.55, 0.88, vHeightNorm + strata * 0.15);
-        float snowMask = clamp(max(slopeSnow, summitSnow * 0.75), 0.0, 1.0);
-
-        vec3 rockTint = uRockColor * (0.78 + 0.44 * strata);
+        float snowMask = smoothstep(0.56, 0.76, N.y + (couloir - 0.50) * 0.28 + (vHeightNorm - 0.48) * 0.16);
+        vec3 rockTint = uRockColor * (0.76 + 0.36 * strata) * (0.82 + 0.32 * crag);
         vec3 albedo = mix(rockTint, uSnowColor, snowMask);
 
         float ndl = max(0.0, dot(N, L));
-        float shadowFill = max(0.0, 0.45 + 0.55 * N.y);
+        float shadowFill = max(0.0, 0.36 + 0.64 * N.y);
         float fres = pow(max(0.0001, 1.0 - max(0.0, dot(N, V))), 3.5);
 
-        vec3 lit = albedo * (uAmbientColor * shadowFill + uRimColor * ndl * 0.92);
-        lit += uRimColor * fres * (0.14 + 0.22 * ndl);
+        vec3 lit = albedo * (uAmbientColor * shadowFill + uRimColor * ndl * 1.12);
+        lit += uRimColor * fres * (0.12 + 0.24 * ndl);
 
-        // Controlled aerial perspective so mountain ridges remain distinct
-        float lowerMist = smoothstep(110.0, -210.0, vLocalPos.y) * 0.55;
-        float finalHaze = clamp(uHazeMix + lowerMist * (1.0 - uHazeMix), 0.0, 0.92);
+        // Soft vertical atmospheric mist into valley clouds
+        float lowerMist = smoothstep(140.0, -200.0, vLocalPos.y) * 0.86;
+        float finalHaze = clamp(uHazeMix + lowerMist * (1.0 - uHazeMix), 0.0, 0.96);
         vec3 col = mix(lit, uHazeColor, finalHaze);
 
         gl_FragColor = vec4(col, 1.0);
+      }
+    `,
+  });
+}
+
+function createValleyFloorMaterial(): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    fog: false,
+    side: THREE.DoubleSide,
+    uniforms: {
+      uHazeColor: { value: new THREE.Color(0xb2d4f2) },
+      uDarkColor: { value: new THREE.Color(0xa2c0e0) },
+      uAlpha: { value: 0.94 },
+    },
+    vertexShader: /* glsl */ `
+      varying vec2 vUvPos;
+      void main() {
+        vUvPos = position.xz;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform vec3 uHazeColor;
+      uniform vec3 uDarkColor;
+      uniform float uAlpha;
+      varying vec2 vUvPos;
+      void main() {
+        float r = length(vUvPos);
+        float innerFade = smoothstep(380.0, 620.0, r);
+        float outerFade = 1.0 - smoothstep(2900.0, 3550.0, r);
+        vec3 col = mix(uHazeColor, uDarkColor, smoothstep(450.0, 1700.0, r));
+        float alpha = innerFade * outerFade * uAlpha;
+        if (alpha < 0.01) discard;
+        gl_FragColor = vec4(col, alpha);
       }
     `,
   });
@@ -503,15 +581,39 @@ function createCloudSeaMaterial(): THREE.ShaderMaterial {
     side: THREE.DoubleSide,
     uniforms: {
       uTime: { value: 0 },
-      uDarkColor: { value: new THREE.Color(0x99b8d9) },
+      uDarkColor: { value: new THREE.Color(0xa2c0e0) },
       uBrightColor: { value: new THREE.Color(0xf8fbff) },
-      uAlpha: { value: 0.72 },
+      uAlpha: { value: 0.78 },
     },
     vertexShader: /* glsl */ `
+      uniform float uTime;
       varying vec2 vUvPos;
+      varying float vBillowCrest;
+
+      float hash21v(vec2 p) {
+        p = fract(p * vec2(234.34, 435.345));
+        p += dot(p, p + 34.23);
+        return fract(p.x * p.y);
+      }
+      float noise2v(vec2 p) {
+        vec2 i = floor(p);
+        vec2 f = fract(p);
+        vec2 u = f * f * (3.0 - 2.0 * f);
+        return mix(
+          mix(hash21v(i), hash21v(i + vec2(1.0, 0.0)), u.x),
+          mix(hash21v(i + vec2(0.0, 1.0)), hash21v(i + vec2(1.0, 1.0)), u.x),
+          u.y
+        );
+      }
+
       void main() {
-        vUvPos = position.xz;
-        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        vec3 pos = position;
+        vec2 p = pos.xz * 0.0024 + vec2(uTime * 0.006, -uTime * 0.004);
+        float b = noise2v(p) * 0.65 + noise2v(p * 2.1 + vec2(5.1, 3.7)) * 0.35;
+        pos.y += (b - 0.5) * 44.0;
+        vUvPos = pos.xz;
+        vBillowCrest = b;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(pos, 1.0);
       }
     `,
     fragmentShader: /* glsl */ `
@@ -520,6 +622,7 @@ function createCloudSeaMaterial(): THREE.ShaderMaterial {
       uniform vec3 uBrightColor;
       uniform float uAlpha;
       varying vec2 vUvPos;
+      varying float vBillowCrest;
 
       float hash21(vec2 p) {
         p = fract(p * vec2(234.34, 435.345));
@@ -538,24 +641,14 @@ function createCloudSeaMaterial(): THREE.ShaderMaterial {
         );
       }
 
-      float fbm(vec2 p) {
-        float v = 0.0;
-        float a = 0.5;
-        for (int i = 0; i < 4; i++) {
-          v += a * noise2(p);
-          p = p * 2.05 + vec2(9.2, 5.7);
-          a *= 0.5;
-        }
-        return v;
-      }
-
       void main() {
         float r = length(vUvPos);
-        float radialFade = smoothstep(140.0, 520.0, r) * (1.0 - smoothstep(1850.0, 2400.0, r));
-        vec2 p = vUvPos * 0.0022 + vec2(uTime * 0.007, -uTime * 0.004);
-        float n = fbm(p);
-        float billow = smoothstep(0.32, 0.78, n);
-        vec3 col = mix(uDarkColor, uBrightColor, smoothstep(0.42, 0.82, n));
+        float radialFade = smoothstep(420.0, 740.0, r) * (1.0 - smoothstep(2000.0, 2600.0, r));
+        vec2 p = vUvPos * 0.0024 + vec2(uTime * 0.007, -uTime * 0.004);
+        float fineN = noise2(p * 2.1 + vec2(9.2, 5.7));
+        float n = vBillowCrest * 0.62 + fineN * 0.38;
+        float billow = smoothstep(0.26, 0.76, n);
+        vec3 col = mix(uDarkColor, uBrightColor, smoothstep(0.36, 0.80, n));
         float alpha = radialFade * billow * uAlpha;
         if (alpha < 0.01) discard;
         gl_FragColor = vec4(col, alpha);
@@ -577,6 +670,9 @@ export class AlpineSkyAndVista {
   private farMassifMesh: THREE.Mesh;
   private farMassifMat: THREE.ShaderMaterial;
 
+  private valleyFloorMesh: THREE.Mesh;
+  private valleyFloorMat: THREE.ShaderMaterial;
+
   private cloudSeaMesh: THREE.Mesh;
   private cloudSeaMat: THREE.ShaderMaterial;
 
@@ -586,36 +682,46 @@ export class AlpineSkyAndVista {
   constructor(scene: THREE.Scene) {
     this.scene = scene;
 
-    // 1. Atmospheric Sky Dome (stars, sun/moon Mie halo, cirrus clouds)
-    const skyGeo = new THREE.SphereGeometry(5200, 48, 28);
+    // Positive renderOrder after terrain (0) enables Early-Z occlusion for ~75% of distant/sky pixels!
+    const skyGeo = new THREE.SphereGeometry(5200, 36, 20);
     this.skyMat = createSkyMaterial();
     this.skyMesh = new THREE.Mesh(skyGeo, this.skyMat);
-    this.skyMesh.renderOrder = -12;
+    this.skyMesh.renderOrder = 3;
     this.skyMesh.frustumCulled = false;
 
-    // 2. Far 360° Matterhorn / Eiger Mountain Massif Ring (1900m..3550m)
-    const farGeo = createMountainRingGeometry(1950, 3600, 14, 110, 760, 18.4, -155);
-    this.farMassifMat = createMountainMaterial(0.34);
+    const farGeo = createMountainRingGeometry(2050, 4050, 22, 260, 1260, 18.4, -180);
+    this.farMassifMat = createMountainMaterial(0.28);
     this.farMassifMesh = new THREE.Mesh(farGeo, this.farMassifMat);
-    this.farMassifMesh.renderOrder = -10;
+    this.farMassifMesh.renderOrder = 2;
     this.farMassifMesh.frustumCulled = false;
 
-    // 3. Midground Valley Framing Mountain Ring (520m..1680m) closing terrain-to-mountain seam
-    const midGeo = createMountainRingGeometry(680, 1850, 14, 100, 520, 4.2, -230);
-    this.midMassifMat = createMountainMaterial(0.15);
+    const midGeo = createMountainRingGeometry(740, 2050, 18, 200, 740, 4.2, -230);
+    this.midMassifMat = createMountainMaterial(0.12);
     this.midMassifMesh = new THREE.Mesh(midGeo, this.midMassifMat);
-    this.midMassifMesh.renderOrder = -8;
+    this.midMassifMesh.renderOrder = 1;
     this.midMassifMesh.frustumCulled = false;
 
-    // 4. Valley Sea of Clouds nestled below mountain ridges
-    const cloudGeo = new THREE.RingGeometry(120, 2600, 96, 10);
+    const floorGeo = new THREE.RingGeometry(340, 3600, 64, 4);
+    floorGeo.rotateX(-Math.PI / 2);
+    this.valleyFloorMat = createValleyFloorMaterial();
+    this.valleyFloorMesh = new THREE.Mesh(floorGeo, this.valleyFloorMat);
+    this.valleyFloorMesh.renderOrder = 4;
+    this.valleyFloorMesh.frustumCulled = false;
+
+    const cloudGeo = new THREE.RingGeometry(380, 2650, 80, 10);
     cloudGeo.rotateX(-Math.PI / 2);
     this.cloudSeaMat = createCloudSeaMaterial();
     this.cloudSeaMesh = new THREE.Mesh(cloudGeo, this.cloudSeaMat);
-    this.cloudSeaMesh.renderOrder = -6;
+    this.cloudSeaMesh.renderOrder = 5;
     this.cloudSeaMesh.frustumCulled = false;
 
-    this.root.add(this.skyMesh, this.farMassifMesh, this.midMassifMesh, this.cloudSeaMesh);
+    this.root.add(
+      this.skyMesh,
+      this.farMassifMesh,
+      this.midMassifMesh,
+      this.valleyFloorMesh,
+      this.cloudSeaMesh
+    );
     this.scene.add(this.root);
   }
 
@@ -627,7 +733,6 @@ export class AlpineSkyAndVista {
     const isBlizzard = weather === 'nevasca';
     const blizzardMix = isBlizzard ? 1.0 : 0.0;
 
-    // Update sky dome uniforms
     this.skyMat.uniforms.uSunDir.value.copy(sunDir).normalize();
     this.skyMat.uniforms.uZenithColor.value.setHex(p.zenith);
     this.skyMat.uniforms.uUpperSkyColor.value.setHex(p.upperSky);
@@ -645,7 +750,6 @@ export class AlpineSkyAndVista {
     this.skyMat.uniforms.uCloudAlpha.value = p.cloudAlpha;
     this.skyMat.uniforms.uBlizzardMix.value = blizzardMix;
 
-    // Update mountain massif shaders (peaks still read through mist in blizzards)
     const hazeColor = isBlizzard && time === 'dia' ? 0xc2d2e3 : p.mtnHaze;
     for (const [mat, baseMix] of [
       [this.midMassifMat, p.mtnHazeMid],
@@ -660,27 +764,29 @@ export class AlpineSkyAndVista {
       mat.uniforms.uHazeMix.value = isBlizzard ? Math.min(0.86, baseMix + 0.45) : baseMix;
     }
 
-    // Update cloud sea uniforms
+    this.valleyFloorMat.uniforms.uHazeColor.value.setHex(hazeColor);
+    this.valleyFloorMat.uniforms.uDarkColor.value.setHex(p.cloudSeaDark);
+    this.valleyFloorMat.uniforms.uAlpha.value = time === 'noite-tenebrosa' ? 0.92 : 0.96;
+
     this.cloudSeaMat.uniforms.uDarkColor.value.setHex(p.cloudSeaDark);
     this.cloudSeaMat.uniforms.uBrightColor.value.setHex(p.cloudSeaBright);
-    this.cloudSeaMat.uniforms.uAlpha.value = isBlizzard ? p.cloudSeaAlpha * 0.55 : p.cloudSeaAlpha;
+    this.cloudSeaMat.uniforms.uAlpha.value = isBlizzard ? p.cloudSeaAlpha * 0.62 : p.cloudSeaAlpha;
   }
 
   update(_dt: number, elapsedSec: number, playerPos: THREE.Vector3): void {
     this.skyMat.uniforms.uTime.value = elapsedSec;
     this.cloudSeaMat.uniforms.uTime.value = elapsedSec;
 
-    // Keep sky dome strictly centered on player/camera
     this.skyMesh.position.copy(playerPos);
 
-    // Subtle lateral mountain parallax; longitudinal distance stays anchored ahead forever
     const px = playerPos.x;
     const py = playerPos.y;
     const pz = playerPos.z;
 
     this.midMassifMesh.position.set(px * 0.94, py - 24, pz);
     this.farMassifMesh.position.set(px * 0.98, py - 36, pz);
-    this.cloudSeaMesh.position.set(px * 0.94, py - 235, pz);
+    this.valleyFloorMesh.position.set(px * 0.94, py - 285, pz);
+    this.cloudSeaMesh.position.set(px * 0.94, py - 220, pz);
 
     void this.currentTime;
     void this.currentWeather;
@@ -693,6 +799,8 @@ export class AlpineSkyAndVista {
     this.midMassifMat.dispose();
     this.farMassifMesh.geometry.dispose();
     this.farMassifMat.dispose();
+    this.valleyFloorMesh.geometry.dispose();
+    this.valleyFloorMat.dispose();
     this.cloudSeaMesh.geometry.dispose();
     this.cloudSeaMat.dispose();
     this.scene.remove(this.root);

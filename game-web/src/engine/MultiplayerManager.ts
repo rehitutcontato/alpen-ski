@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import Peer, { DataConnection } from 'peerjs';
 import { RemoteRivalSnapshot, RunConfig } from '../types/game';
 import { ProceduralWorld } from './ProceduralWorld';
@@ -6,13 +7,74 @@ import { ProceduralWorld } from './ProceduralWorld';
 interface GhostEntity {
   snapshot: RemoteRivalSnapshot;
   mesh: THREE.Group;
+  bodyTilt: THREE.Group;
+  disposables: Array<{ dispose(): void }>;
   lastSeenMs: number;
   baseSpeedMs: number;
   lateralSeed: number;
   absZ: number;
 }
 
-function createNameBadge(name: string, color: string): THREE.Sprite {
+interface SharedRivalGeos {
+  jacketGeo: THREE.BufferGeometry;
+  darkGearGeo: THREE.BufferGeometry;
+  skiMetalGeo: THREE.BufferGeometry;
+  visorGeo: THREE.BufferGeometry;
+}
+
+let cachedRivalGeos: SharedRivalGeos | null = null;
+
+function prepPart(
+  geo: THREE.BufferGeometry,
+  pos: [number, number, number],
+  rot: [number, number, number] = [0, 0, 0],
+  scale: [number, number, number] = [1, 1, 1]
+): THREE.BufferGeometry {
+  const m = new THREE.Matrix4().compose(
+    new THREE.Vector3(pos[0], pos[1], pos[2]),
+    new THREE.Quaternion().setFromEuler(new THREE.Euler(rot[0], rot[1], rot[2])),
+    new THREE.Vector3(scale[0], scale[1], scale[2])
+  );
+  const g = geo.index ? geo.toNonIndexed() : geo.clone();
+  g.applyMatrix4(m);
+  g.deleteAttribute('uv');
+  if (!g.getAttribute('normal')) g.computeVertexNormals();
+  geo.dispose();
+  return g;
+}
+
+function getSharedRivalGeometries(): SharedRivalGeos {
+  if (cachedRivalGeos) return cachedRivalGeos;
+
+  const jacketGeo = mergeGeometries([
+    prepPart(new THREE.CapsuleGeometry(0.18, 0.34, 6, 10), [0, 1.12, 0.02], [0, 0, 0], [1.2, 1.0, 0.74]),
+    prepPart(new THREE.CapsuleGeometry(0.115, 0.32, 5, 8), [0, 1.3, 0.01], [0, 0, Math.PI / 2]),
+    prepPart(new THREE.CapsuleGeometry(0.052, 0.4, 4, 8), [-0.26, 1.15, -0.18], [Math.PI / 2.6, 0, 0]),
+    prepPart(new THREE.CapsuleGeometry(0.052, 0.4, 4, 8), [0.26, 1.15, -0.18], [Math.PI / 2.6, 0, 0]),
+  ]);
+
+  const darkGearGeo = mergeGeometries([
+    prepPart(new THREE.BoxGeometry(0.11, 0.16, 0.29), [-0.14, 0.1, -0.04]),
+    prepPart(new THREE.BoxGeometry(0.11, 0.16, 0.29), [0.14, 0.1, -0.04]),
+    prepPart(new THREE.CapsuleGeometry(0.072, 0.62, 5, 8), [-0.14, 0.48, 0.02], [0.08, 0, 0]),
+    prepPart(new THREE.CapsuleGeometry(0.072, 0.62, 5, 8), [0.14, 0.48, 0.02], [0.08, 0, 0]),
+    prepPart(new THREE.SphereGeometry(0.145, 14, 12), [0, 1.56, -0.02]),
+  ]);
+
+  const skiMetalGeo = mergeGeometries([
+    prepPart(new THREE.BoxGeometry(0.11, 0.024, 1.76), [-0.14, 0.02, 0]),
+    prepPart(new THREE.BoxGeometry(0.11, 0.024, 1.76), [0.14, 0.02, 0]),
+    prepPart(new THREE.CylinderGeometry(0.01, 0.008, 1.18, 6), [-0.34, 0.72, 0.18], [-0.58, 0, 0]),
+    prepPart(new THREE.CylinderGeometry(0.01, 0.008, 1.18, 6), [0.34, 0.72, 0.18], [-0.58, 0, 0]),
+  ]);
+
+  const visorGeo = prepPart(new THREE.BoxGeometry(0.22, 0.075, 0.12), [0, 1.56, -0.11]);
+
+  cachedRivalGeos = { jacketGeo, darkGearGeo, skiMetalGeo, visorGeo };
+  return cachedRivalGeos;
+}
+
+function createNameBadge(name: string, color: string): { sprite: THREE.Sprite; tex: THREE.CanvasTexture; mat: THREE.SpriteMaterial } {
   const canvas = document.createElement('canvas');
   canvas.width = 256;
   canvas.height = 64;
@@ -37,30 +99,60 @@ function createNameBadge(name: string, color: string): THREE.Sprite {
   const sprite = new THREE.Sprite(mat);
   sprite.scale.set(2.8, 0.7, 1);
   sprite.position.y = 2.35;
-  return sprite;
+  return { sprite, tex, mat };
 }
 
-function createGhostMesh(name: string, colorHex: string): THREE.Group {
-  const group = new THREE.Group();
-  const mat = new THREE.MeshStandardMaterial({
+function createGhostMesh(name: string, colorHex: string): {
+  root: THREE.Group;
+  bodyTilt: THREE.Group;
+  disposables: Array<{ dispose(): void }>;
+} {
+  const root = new THREE.Group();
+  const bodyTilt = new THREE.Group();
+  root.add(bodyTilt);
+
+  const geos = getSharedRivalGeometries();
+
+  const jacketMat = new THREE.MeshPhysicalMaterial({
     color: colorHex,
     emissive: colorHex,
-    emissiveIntensity: 0.45,
-    transparent: true,
-    opacity: 0.65,
+    emissiveIntensity: 0.16,
+    roughness: 0.62,
+    metalness: 0.12,
+    sheen: 0.7,
+    sheenColor: new THREE.Color(0xffffff),
+  });
+  const darkGearMat = new THREE.MeshStandardMaterial({
+    color: 0x0f172a,
+    roughness: 0.42,
+    metalness: 0.35,
+  });
+  const skiMat = new THREE.MeshStandardMaterial({
+    color: 0xe2e8f0,
+    metalness: 0.75,
     roughness: 0.25,
-    metalness: 0.5,
+  });
+  const visorMat = new THREE.MeshPhysicalMaterial({
+    color: 0x38bdf8,
+    metalness: 0.85,
+    roughness: 0.08,
+    clearcoat: 1.0,
   });
 
-  const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.24, 0.9, 4, 8), mat);
-  body.position.y = 1.05;
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.16, 10, 10), mat);
-  head.position.y = 1.78;
-  const skis = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.04, 1.75), mat);
-  skis.position.y = 0.03;
+  bodyTilt.add(
+    new THREE.Mesh(geos.jacketGeo, jacketMat),
+    new THREE.Mesh(geos.darkGearGeo, darkGearMat),
+    new THREE.Mesh(geos.skiMetalGeo, skiMat),
+    new THREE.Mesh(geos.visorGeo, visorMat)
+  );
 
-  group.add(body, head, skis, createNameBadge(name, colorHex));
-  return group;
+  const badge = createNameBadge(name, colorHex);
+  root.add(badge.sprite);
+  return {
+    root,
+    bodyTilt,
+    disposables: [jacketMat, darkGearMat, skiMat, visorMat, badge.tex, badge.mat],
+  };
 }
 
 export class MultiplayerManager {
@@ -74,6 +166,12 @@ export class MultiplayerManager {
   private peer: Peer | null = null;
   private connections: DataConnection[] = [];
   private lastSendMs = 0;
+
+  private tmpSlopeNorm = new THREE.Vector3();
+  private tmpFwd = new THREE.Vector3();
+  private tmpRight = new THREE.Vector3();
+  private tmpNegFwd = new THREE.Vector3();
+  private tmpMat = new THREE.Matrix4();
 
   constructor(scene: THREE.Scene, world: ProceduralWorld, runConfig: RunConfig) {
     this.scene = scene;
@@ -97,8 +195,8 @@ export class MultiplayerManager {
     ];
 
     for (const r of rivals) {
-      const mesh = createGhostMesh(r.name, r.color);
-      this.scene.add(mesh);
+      const built = createGhostMesh(r.name, r.color);
+      this.scene.add(built.root);
       this.ghosts.set(r.id, {
         snapshot: {
           id: r.id,
@@ -113,11 +211,13 @@ export class MultiplayerManager {
           score: 0,
           color: r.color,
         },
-        mesh,
+        mesh: built.root,
+        bodyTilt: built.bodyTilt,
+        disposables: built.disposables,
         lastSeenMs: performance.now(),
         baseSpeedMs: r.speedMs,
         lateralSeed: r.seed,
-        absZ: -8,
+        absZ: -14,
       });
     }
   }
@@ -140,7 +240,7 @@ export class MultiplayerManager {
       this.peer = peer;
 
       peer.on('open', () => {
-        // Hosted room successfully; wait for incoming challengers
+        // Hosted room successfully
       });
 
       peer.on('connection', (conn) => {
@@ -148,7 +248,6 @@ export class MultiplayerManager {
       });
 
       peer.on('error', () => {
-        // Room host ID already taken -> connect as client
         peer.destroy();
         const client = new Peer();
         this.peer = client;
@@ -158,7 +257,7 @@ export class MultiplayerManager {
         });
       });
     } catch {
-      // PeerJS fallback: BroadcastChannel & AI rivals continue seamlessly
+      // fallback
     }
   }
 
@@ -178,11 +277,13 @@ export class MultiplayerManager {
   private upsertRemoteGhost(snap: RemoteRivalSnapshot): void {
     let entity = this.ghosts.get(snap.id);
     if (!entity) {
-      const mesh = createGhostMesh(snap.name, snap.color || '#F43F5E');
-      this.scene.add(mesh);
+      const built = createGhostMesh(snap.name, snap.color || '#F43F5E');
+      this.scene.add(built.root);
       entity = {
         snapshot: snap,
-        mesh,
+        mesh: built.root,
+        bodyTilt: built.bodyTilt,
+        disposables: built.disposables,
         lastSeenMs: performance.now(),
         baseSpeedMs: 0,
         lateralSeed: 0,
@@ -193,6 +294,23 @@ export class MultiplayerManager {
       entity.snapshot = snap;
       entity.lastSeenMs = performance.now();
     }
+  }
+
+  private alignRivalToSlope(
+    entity: GhostEntity,
+    wx: number,
+    localZ: number,
+    yaw: number,
+    lean: number
+  ): void {
+    this.world.getSlopeNormal(wx, localZ, this.tmpSlopeNorm);
+    this.tmpFwd.set(-Math.sin(yaw), 0, -Math.cos(yaw));
+    this.tmpFwd.addScaledVector(this.tmpSlopeNorm, -this.tmpFwd.dot(this.tmpSlopeNorm)).normalize();
+    this.tmpRight.crossVectors(this.tmpFwd, this.tmpSlopeNorm).normalize();
+    this.tmpNegFwd.copy(this.tmpFwd).negate();
+    this.tmpMat.makeBasis(this.tmpRight, this.tmpSlopeNorm, this.tmpNegFwd);
+    entity.mesh.quaternion.setFromRotationMatrix(this.tmpMat);
+    entity.bodyTilt.rotation.z = lean;
   }
 
   update(
@@ -213,7 +331,6 @@ export class MultiplayerManager {
     const originY = this.world.getOriginY();
     const now = performance.now();
 
-    // Update AI Rivals along the mountain
     for (const [id, g] of this.ghosts.entries()) {
       if (g.snapshot.isAI) {
         const paceMod = 1 + Math.sin(elapsedSec * 0.45 + g.lateralSeed) * 0.14;
@@ -221,8 +338,12 @@ export class MultiplayerManager {
         g.absZ -= speedMs * dt;
         const cx = this.world.getPisteCenterX(g.absZ);
         const weave = Math.sin(g.absZ * 0.04 + g.lateralSeed) * 8.5;
+        const dWeaveDz = Math.cos(g.absZ * 0.04 + g.lateralSeed) * 8.5 * 0.04;
+        const yaw = -Math.atan2(dWeaveDz, 1);
+        const lean = Math.cos(g.absZ * 0.04 + g.lateralSeed) * 0.34;
         const wx = cx + weave;
         const rawY = this.world.getRawHeight(wx, g.absZ);
+        const localZ = g.absZ - originZ;
 
         g.snapshot.x = wx;
         g.snapshot.y = rawY;
@@ -230,24 +351,21 @@ export class MultiplayerManager {
         g.snapshot.speedKmh = speedMs * 3.6;
         g.snapshot.score = Math.round(Math.max(0, -g.absZ) * 4.6 + Math.abs(weave) * 35);
 
-        g.mesh.position.set(wx, rawY - originY, g.absZ - originZ);
-        g.mesh.rotation.y = Math.cos(g.absZ * 0.04 + g.lateralSeed) * 0.25;
+        g.mesh.position.set(wx, rawY - originY, localZ);
+        this.alignRivalToSlope(g, wx, localZ, yaw, lean);
       } else {
-        // Stale remote player cleanup (>12s)
         if (now - g.lastSeenMs > 12000) {
           this.scene.remove(g.mesh);
+          for (const d of g.disposables) d.dispose();
           this.ghosts.delete(id);
           continue;
         }
+        const localZ = g.snapshot.z - originZ;
         g.mesh.position.lerp(
-          new THREE.Vector3(
-            g.snapshot.x,
-            g.snapshot.y - originY,
-            g.snapshot.z - originZ
-          ),
+          new THREE.Vector3(g.snapshot.x, g.snapshot.y - originY, localZ),
           0.35
         );
-        g.mesh.rotation.y = g.snapshot.yaw;
+        this.alignRivalToSlope(g, g.snapshot.x, localZ, g.snapshot.yaw, g.snapshot.lean);
       }
     }
 
@@ -303,6 +421,7 @@ export class MultiplayerManager {
   dispose(): void {
     for (const g of this.ghosts.values()) {
       this.scene.remove(g.mesh);
+      for (const d of g.disposables) d.dispose();
     }
     this.ghosts.clear();
     this.broadcast?.close();

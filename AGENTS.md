@@ -40,13 +40,13 @@ Este arquivo orienta qualquer agente ou desenvolvedor que atue no monorepo **ALP
 
 | Frente | Escopo | Status Atual |
 | :--- | :--- | :--- |
-| **Documentação & PLD** | `context/` (12 arquivos), `AGENTS.md`, `README.md` | Concluído |
-| **Infraestrutura & Scripts** | `package.json`, `vercel.json`, `.gitignore`, `scripts/*`, `desktop/*` | Estruturado na raiz |
-| **Áudio Real** | 5 MP3 reais em `game-web/public/audio/` | Copiado e presente |
-| **Modelos 3D (Forma)** | 10 `.glb` em `assets-3d/exports/` e `game-web/public/models/` | Em produção/validação pelo `assets-builder` |
-| **Landing Page** | `landing/` scroll-driven + `<dialog>` + 4 imagens Nano Banana 3 | Em desenvolvimento pelo `landing-builder` |
-| **Simulador 3D** | `game-web/` física, biomas, modos, P2P, Spotify e mobile landscape | Em desenvolvimento pelo `game-web` (`game-builder`) |
-| **Empacotamento & QA** | Build desktop Windows + `dist/` unificado + smoke HTTP `serve-dist.mjs` | Aguardando conclusão dos builds de `landing/` e `game-web/` |
+| **Documentação & PLD** | `context/` (12 arquivos), `AGENTS.md`, `README.md` — 14 docs em PT-BR sem placeholders | **Concluído** |
+| **Infraestrutura & Scripts** | `package.json`, `vercel.json`, `.gitignore`, `scripts/*`, `desktop/*` + Git local (`main`) | **Concluído** |
+| **Áudio Real** | 5 MP3 reais em `game-web/public/audio/` (`carve-fast`, `spray-brake`, `snow-glide-slow`, `slope-crowd`, `lift-ambience`) | **Concluído** |
+| **Modelos 3D (Forma)** | 10 `.glb` watertight (`WT=ok NM=0 B=0`) em `assets-3d/exports/` e `game-web/public/models/` + 4 PNGs Nano Banana 3 | **Concluído** |
+| **Landing Page** | `landing/` scroll-driven + `<dialog closedby="any">` + 4 imagens Nano Banana 3 compilada com 0 erros | **Concluído** |
+| **Simulador 3D** | `game-web/` física ICE, biomas, 3 modos, P2P, Spotify, mobile landscape e `base: './'` (correções de HUD touch e `Esc` aplicadas) | **Concluído** |
+| **Empacotamento & QA** | `ALPEN-Windows-Portable.exe` (86.5 MB via Electron), `dist/` unificado, 72/72 checks QA e QA live Desktop + Mobile Landscape aprovados | **Concluído** |
 
 ---
 

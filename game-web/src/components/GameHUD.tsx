@@ -20,6 +20,7 @@ interface GameHUDProps {
   paused: boolean;
   showFps: boolean;
   muted: boolean;
+  touchVisible?: boolean;
   newlyUnlocked: string[];
   onTogglePause: () => void;
   onToggleCamera: () => void;
@@ -34,6 +35,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
   paused,
   showFps,
   muted,
+  touchVisible = false,
   newlyUnlocked,
   onTogglePause,
   onToggleCamera,
@@ -224,54 +226,85 @@ export const GameHUD: React.FC<GameHUDProps> = ({
       </div>
 
       {/* BOTTOM BAR: Brushed Aluminum Telemetry Strip */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', gap: 12 }}>
-        <div
-          className="alpen-panel"
-          style={{
-            padding: '10px 16px',
-            display: 'flex',
-            alignItems: 'center',
-            gap: 18,
-          }}
-        >
-          <div>
-            <div className="mono" style={{ fontSize: '0.62rem', color: 'var(--text-muted)' }}>VELOCIDADE</div>
-            <div className="mono" style={{ fontSize: '1.65rem', fontWeight: 700, lineHeight: 1.05, color: telemetry.speedKmh > 105 ? '#38bdf8' : '#f8fafc' }}>
-              {telemetry.speedKmh} <span style={{ fontSize: '0.72rem', color: 'var(--text-secondary)' }}>KM/H</span>
-            </div>
-          </div>
-
-          <div style={{ width: 1, height: 32, background: 'var(--border-hairline)' }} />
-
-          <div>
-            <div className="mono" style={{ fontSize: '0.62rem', color: 'var(--text-muted)' }}>ALTITUDE</div>
-            <div className="mono" style={{ fontSize: '1.05rem', fontWeight: 600 }}>
+      {touchVisible ? (
+        <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'flex-end' }}>
+          <div
+            className="alpen-panel"
+            style={{
+              padding: '6px 14px',
+              display: 'flex',
+              alignItems: 'center',
+              gap: 12,
+              borderRadius: 999,
+            }}
+          >
+            <span className="mono" style={{ fontSize: '0.92rem', fontWeight: 700, color: telemetry.speedKmh > 105 ? '#38bdf8' : '#f8fafc' }}>
+              {telemetry.speedKmh} <span style={{ fontSize: '0.68rem', color: 'var(--text-secondary)' }}>KM/H</span>
+            </span>
+            <span style={{ opacity: 0.25 }}>|</span>
+            <span className="mono" style={{ fontSize: '0.78rem', color: '#cbd5e1' }}>
               {telemetry.altitudeM}m
+            </span>
+            <span style={{ opacity: 0.25 }}>|</span>
+            <span className="mono" style={{ fontSize: '0.78rem', color: '#7dd3fc' }}>
+              +{telemetry.honorEarnedRun} HP
+            </span>
+            <span style={{ opacity: 0.25 }}>|</span>
+            <span className="mono" style={{ fontSize: '0.82rem', fontWeight: 700 }}>
+              {telemetry.totalScore.toLocaleString('pt-BR')} PTS
+            </span>
+          </div>
+        </div>
+      ) : (
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', gap: 12 }}>
+          <div
+            className="alpen-panel"
+            style={{
+              padding: '10px 16px',
+              display: 'flex',
+              alignItems: 'center',
+              gap: 18,
+            }}
+          >
+            <div>
+              <div className="mono" style={{ fontSize: '0.62rem', color: 'var(--text-muted)' }}>VELOCIDADE</div>
+              <div className="mono" style={{ fontSize: '1.65rem', fontWeight: 700, lineHeight: 1.05, color: telemetry.speedKmh > 105 ? '#38bdf8' : '#f8fafc' }}>
+                {telemetry.speedKmh} <span style={{ fontSize: '0.72rem', color: 'var(--text-secondary)' }}>KM/H</span>
+              </div>
+            </div>
+
+            <div style={{ width: 1, height: 32, background: 'var(--border-hairline)' }} />
+
+            <div>
+              <div className="mono" style={{ fontSize: '0.62rem', color: 'var(--text-muted)' }}>ALTITUDE</div>
+              <div className="mono" style={{ fontSize: '1.05rem', fontWeight: 600 }}>
+                {telemetry.altitudeM}m
+              </div>
+            </div>
+
+            <div>
+              <div className="mono" style={{ fontSize: '0.62rem', color: 'var(--text-muted)' }}>INCL. / G</div>
+              <div className="mono" style={{ fontSize: '1.05rem', fontWeight: 600 }}>
+                {Math.abs(telemetry.leanDeg)}° · {telemetry.gForce.toFixed(1)}G
+              </div>
+            </div>
+
+            <div>
+              <div className="mono" style={{ fontSize: '0.62rem', color: 'var(--text-muted)' }}>DIST. / HONRA</div>
+              <div className="mono" style={{ fontSize: '1.05rem', fontWeight: 600, color: '#7dd3fc' }}>
+                {telemetry.distanceM}m · +{telemetry.honorEarnedRun} HP
+              </div>
             </div>
           </div>
 
-          <div>
-            <div className="mono" style={{ fontSize: '0.62rem', color: 'var(--text-muted)' }}>INCL. / G</div>
-            <div className="mono" style={{ fontSize: '1.05rem', fontWeight: 600 }}>
-              {Math.abs(telemetry.leanDeg)}° · {telemetry.gForce.toFixed(1)}G
-            </div>
-          </div>
-
-          <div>
-            <div className="mono" style={{ fontSize: '0.62rem', color: 'var(--text-muted)' }}>DIST. / HONRA</div>
-            <div className="mono" style={{ fontSize: '1.05rem', fontWeight: 600, color: '#7dd3fc' }}>
-              {telemetry.distanceM}m · +{telemetry.honorEarnedRun} HP
+          <div className="alpen-panel" style={{ padding: '8px 14px', textAlign: 'right' }}>
+            <div className="mono" style={{ fontSize: '0.62rem', color: 'var(--text-muted)' }}>PONTUAÇÃO</div>
+            <div className="mono" style={{ fontSize: '1.35rem', fontWeight: 700 }}>
+              {telemetry.totalScore.toLocaleString('pt-BR')}
             </div>
           </div>
         </div>
-
-        <div className="alpen-panel" style={{ padding: '8px 14px', textAlign: 'right' }}>
-          <div className="mono" style={{ fontSize: '0.62rem', color: 'var(--text-muted)' }}>PONTUAÇÃO</div>
-          <div className="mono" style={{ fontSize: '1.35rem', fontWeight: 700 }}>
-            {telemetry.totalScore.toLocaleString('pt-BR')}
-          </div>
-        </div>
-      </div>
+      )}
 
       {/* PAUSE MODAL */}
       {paused && !showEndModal && (

@@ -301,6 +301,70 @@ body,
   border-color: var(--accent-glacier);
 }
 
+.touch-btn-steer {
+  width: 68px;
+  height: 64px;
+  font-size: 1.15rem;
+}
+
+.touch-btn-action {
+  width: 62px;
+  height: 48px;
+  font-size: 0.72rem;
+}
+
+.touch-btn-ollie {
+  width: 76px;
+  height: 64px;
+  font-size: 0.78rem;
+  background: rgba(56, 189, 248, 0.25);
+  border-color: rgba(56, 189, 248, 0.7);
+}
+
+.touch-btn-mini {
+  width: 48px;
+  height: 36px;
+  font-size: 0.66rem;
+}
+
+@media (max-height: 480px) {
+  .touch-layer {
+    padding:
+      max(8px, env(safe-area-inset-top))
+      max(12px, env(safe-area-inset-right))
+      max(10px, env(safe-area-inset-bottom))
+      max(12px, env(safe-area-inset-left));
+  }
+
+  .touch-btn {
+    border-radius: 11px;
+  }
+
+  .touch-btn-steer {
+    width: 56px;
+    height: 52px;
+    font-size: 1rem;
+  }
+
+  .touch-btn-action {
+    width: 54px;
+    height: 40px;
+    font-size: 0.65rem;
+  }
+
+  .touch-btn-ollie {
+    width: 64px;
+    height: 52px;
+    font-size: 0.72rem;
+  }
+
+  .touch-btn-mini {
+    width: 44px;
+    height: 32px;
+    font-size: 0.6rem;
+  }
+}
+
 .modal-backdrop {
   position: fixed;
   inset: 0;

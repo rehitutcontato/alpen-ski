@@ -66,10 +66,9 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = ({
     <div className="touch-layer">
       {/* Left Thumb: Carve Left/Right + Push/Brake */}
       <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-        <div style={{ display: 'flex', gap: 8 }}>
+        <div style={{ display: 'flex', gap: 6 }}>
           <button
-            className="touch-btn"
-            style={{ width: 64, height: 50, fontSize: '0.72rem' }}
+            className="touch-btn touch-btn-action"
             onPointerDown={() => onInput({ push: true })}
             onPointerUp={() => onInput({ push: false })}
             onPointerCancel={() => onInput({ push: false })}
@@ -78,8 +77,8 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = ({
             IMPULSO
           </button>
           <button
-            className="touch-btn"
-            style={{ width: 64, height: 50, fontSize: '0.72rem', borderColor: 'rgba(239,68,68,0.5)' }}
+            className="touch-btn touch-btn-action"
+            style={{ borderColor: 'rgba(239,68,68,0.5)' }}
             onPointerDown={() => onInput({ brake: true })}
             onPointerUp={() => onInput({ brake: false })}
             onPointerCancel={() => onInput({ brake: false })}
@@ -89,10 +88,9 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = ({
           </button>
         </div>
 
-        <div style={{ display: 'flex', gap: 10 }}>
+        <div style={{ display: 'flex', gap: 8 }}>
           <button
-            className="touch-btn"
-            style={{ width: 70, height: 68, fontSize: '1.15rem' }}
+            className="touch-btn touch-btn-steer"
             onPointerDown={() => onInput({ steer: -1 })}
             onPointerUp={() => onInput({ steer: 0 })}
             onPointerCancel={() => onInput({ steer: 0 })}
@@ -101,8 +99,7 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = ({
             ◀
           </button>
           <button
-            className="touch-btn"
-            style={{ width: 70, height: 68, fontSize: '1.15rem' }}
+            className="touch-btn touch-btn-steer"
             onPointerDown={() => onInput({ steer: 1 })}
             onPointerUp={() => onInput({ steer: 0 })}
             onPointerCancel={() => onInput({ steer: 0 })}
@@ -113,21 +110,30 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = ({
         </div>
       </div>
 
-      {/* Right Thumb: Ollie/Jump, Tuck, Spin Q/E, Grabs 1/2/3, Cam */}
-      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 8 }}>
+      {/* Right Thumb: Ollie/Jump, Tuck, Manobra, Spin Q/E, Grabs 1/2/3, Cam */}
+      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 6 }}>
         <div style={{ display: 'flex', gap: 6 }}>
           <button
-            className="touch-btn"
-            style={{ width: 48, height: 38, fontSize: '0.68rem' }}
+            className="touch-btn touch-btn-mini"
             onClick={onToggleCamera}
           >
             CAM
           </button>
+          <button
+            className="touch-btn touch-btn-mini"
+            style={{ width: 66, borderColor: 'rgba(245,158,11,0.55)', color: '#fde68a' }}
+            onPointerDown={() => onInput({ spin: 1, grab: 'indy' })}
+            onPointerUp={() => onInput({ spin: 0, grab: 'none' })}
+            onPointerCancel={() => onInput({ spin: 0, grab: 'none' })}
+            onPointerLeave={() => onInput({ spin: 0, grab: 'none' })}
+          >
+            MANOBRA
+          </button>
           {airborne && (
             <>
               <button
-                className="touch-btn"
-                style={{ width: 46, height: 38, fontSize: '0.68rem', borderColor: 'rgba(245,158,11,0.55)' }}
+                className="touch-btn touch-btn-mini"
+                style={{ borderColor: 'rgba(245,158,11,0.55)' }}
                 onPointerDown={() => setGrab('indy')}
                 onPointerUp={() => setGrab('none')}
                 onPointerCancel={() => setGrab('none')}
@@ -135,8 +141,8 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = ({
                 INDY
               </button>
               <button
-                className="touch-btn"
-                style={{ width: 46, height: 38, fontSize: '0.68rem', borderColor: 'rgba(245,158,11,0.55)' }}
+                className="touch-btn touch-btn-mini"
+                style={{ borderColor: 'rgba(245,158,11,0.55)' }}
                 onPointerDown={() => setGrab('mute')}
                 onPointerUp={() => setGrab('none')}
                 onPointerCancel={() => setGrab('none')}
@@ -144,8 +150,8 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = ({
                 MUTE
               </button>
               <button
-                className="touch-btn"
-                style={{ width: 48, height: 38, fontSize: '0.68rem', borderColor: 'rgba(245,158,11,0.55)' }}
+                className="touch-btn touch-btn-mini"
+                style={{ borderColor: 'rgba(245,158,11,0.55)' }}
                 onPointerDown={() => setGrab('method')}
                 onPointerUp={() => setGrab('none')}
                 onPointerCancel={() => setGrab('none')}
@@ -156,12 +162,11 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = ({
           )}
         </div>
 
-        <div style={{ display: 'flex', gap: 8 }}>
+        <div style={{ display: 'flex', gap: 6 }}>
           {airborne ? (
             <>
               <button
-                className="touch-btn"
-                style={{ width: 62, height: 52, fontSize: '0.75rem' }}
+                className="touch-btn touch-btn-action"
                 onPointerDown={() => onInput({ spin: 1 })}
                 onPointerUp={() => onInput({ spin: 0 })}
                 onPointerCancel={() => onInput({ spin: 0 })}
@@ -169,8 +174,7 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = ({
                 SPIN Q
               </button>
               <button
-                className="touch-btn"
-                style={{ width: 62, height: 52, fontSize: '0.75rem' }}
+                className="touch-btn touch-btn-action"
                 onPointerDown={() => onInput({ spin: -1 })}
                 onPointerUp={() => onInput({ spin: 0 })}
                 onPointerCancel={() => onInput({ spin: 0 })}
@@ -180,8 +184,7 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = ({
             </>
           ) : (
             <button
-              className="touch-btn"
-              style={{ width: 72, height: 56, fontSize: '0.74rem' }}
+              className="touch-btn touch-btn-action"
               onPointerDown={() => onInput({ tuck: true })}
               onPointerUp={() => onInput({ tuck: false })}
               onPointerCancel={() => onInput({ tuck: false })}
@@ -192,14 +195,7 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = ({
           )}
 
           <button
-            className="touch-btn"
-            style={{
-              width: 78,
-              height: 66,
-              fontSize: '0.8rem',
-              background: 'rgba(56, 189, 248, 0.25)',
-              borderColor: 'rgba(56, 189, 248, 0.7)',
-            }}
+            className="touch-btn touch-btn-ollie"
             onPointerDown={() => onInput({ jumpPressed: true, jumpHeld: true })}
             onPointerUp={() => onInput({ jumpHeld: false })}
             onPointerCancel={() => onInput({ jumpHeld: false })}

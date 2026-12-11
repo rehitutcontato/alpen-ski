@@ -94,6 +94,31 @@ export const App: React.FC = () => {
     };
   }, []);
 
+  // Close open Hub modals/drawers on Escape
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (settingsOpen) {
+        e.stopPropagation();
+        setSettingsOpen(false);
+      } else if (armoryOpen) {
+        e.stopPropagation();
+        setArmoryOpen(false);
+      } else if (tutorialOpen) {
+        e.stopPropagation();
+        setTutorialOpen(false);
+        if (!sessionRef.current.tutorialSeen) {
+          updateAndSave((prev) => ({ ...prev, tutorialSeen: true }));
+        }
+      } else if (spotifyOpen) {
+        e.stopPropagation();
+        setSpotifyOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [settingsOpen, armoryOpen, tutorialOpen, spotifyOpen]);
+
   const ensureAudio = useCallback(() => {
     if (!audioEngineRef.current) {
       audioEngineRef.current = new AudioEngine();
@@ -315,6 +340,7 @@ export const App: React.FC = () => {
             paused={paused}
             showFps={session.graphics.showFps}
             muted={session.audio.muted}
+            touchVisible={showTouchControls}
             newlyUnlocked={newlyUnlocked}
             onTogglePause={handleTogglePause}
             onToggleCamera={handleToggleCamera}

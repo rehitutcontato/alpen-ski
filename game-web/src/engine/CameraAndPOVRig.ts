@@ -333,7 +333,7 @@ export class CameraAndPOVRig {
 
   setTimeOfDay(timeOfDay: TimeOfDay): void {
     if (timeOfDay === 'noite-tenebrosa') {
-      this.helmetSpot.intensity = 115;
+      this.helmetSpot.intensity = 70;
       this.helmetSpot.distance = 195;
       this.helmetSpot.angle = Math.PI / 4.8;
       this.headlampFillLight.intensity = 1.8;

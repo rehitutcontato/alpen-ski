@@ -162,7 +162,7 @@ export class AlpenEngine {
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure =
-      params.runConfig.timeOfDay === 'noite-tenebrosa' ? 1.15 : 1.04;
+      params.runConfig.timeOfDay === 'noite-tenebrosa' ? 1.0 : 1.04;
     this.renderer.info.autoReset = false;
 
     // Bake studio IBL environment map so metallic edges, bindings, and gondola glass reflect properly
@@ -171,7 +171,8 @@ export class AlpenEngine {
       const roomEnv = new RoomEnvironment();
       this.envRT = pmrem.fromScene(roomEnv, 0.04);
       this.scene.environment = this.envRT.texture;
-      this.scene.environmentIntensity = 0.72;
+      this.scene.environmentIntensity =
+        params.runConfig.timeOfDay === 'noite-tenebrosa' ? 0.03 : params.runConfig.timeOfDay === 'noite-iluminada' ? 0.3 : 0.72;
       roomEnv.dispose();
       pmrem.dispose();
     } catch {
@@ -452,6 +453,7 @@ export class AlpenEngine {
 
       this.world.updateChunks(phys.pos.z);
       this.world.updateAnimatedWorld(rawDt, this.elapsedSec, phys.pos.x, phys.pos.z);
+      this.world.updateNightHorror(rawDt, phys.pos.x, phys.pos.z, phys.speedKmh / 3.6, phys.crashed || this.runFinished);
 
       // Process trick landings, gates, hazards, and mission rules
       this.evaluateEvents(rawDt);
@@ -697,6 +699,12 @@ export class AlpenEngine {
           this.audio.playToneFeedback('honor');
         }
       }
+    }
+
+    const chaser = this.world.getChaser();
+    if (chaser && !phys.crashed && Math.hypot(phys.pos.x - chaser.x, absZ - chaser.absZ) < 2.6) {
+      this.physics.triggerCrash('O urso te alcançou na Noite Tenebrosa! Corra mais!');
+      this.audio.playToneFeedback('crash');
     }
 
     // Bear Hazard Check (Near-miss +500 HP / Crash)

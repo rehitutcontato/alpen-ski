@@ -341,6 +341,7 @@ export class ProceduralWorld {
     this.applyAtmosphere(config.timeOfDay, config.weather);
     this.initTreeAndRockInstancing();
     this.buildStaticRunFeatures();
+    this.initNightHorror(config.timeOfDay);
     this.updateChunks(0);
   }
 
@@ -1688,6 +1689,118 @@ export class ProceduralWorld {
         b.mesh.rotation.x = THREE.MathUtils.lerp(b.mesh.rotation.x, 0, 0.08);
       }
     }
+  }
+
+  // ---------- Noite Tenebrosa: olhos na mata + urso perseguidor ----------
+  private nightHorror = false;
+  private eyePairs: { group: THREE.Group; timer: number; on: boolean; absZ: number; x: number; y: number }[] = [];
+  private chaser: {
+    mesh: THREE.Group;
+    absZ: number;
+    x: number;
+    speed: number;
+    started: boolean;
+    time: number;
+  } | null = null;
+
+  private initNightHorror(time: TimeOfDay): void {
+    if (time !== 'noite-tenebrosa') return;
+    this.nightHorror = true;
+
+    const eyeGeo = new THREE.SphereGeometry(0.09, 8, 6);
+    const colors = [0xff2a1a, 0xffb020, 0xfff27a, 0x7dff5a];
+    const mats = colors.map((c) => new THREE.MeshBasicMaterial({ color: c, fog: false, toneMapped: false }));
+    for (let i = 0; i < 9; i++) {
+      const g = new THREE.Group();
+      const mat = mats[i % mats.length];
+      const gap = 0.14 + (i % 3) * 0.05;
+      const l = new THREE.Mesh(eyeGeo, mat);
+      const r = new THREE.Mesh(eyeGeo, mat);
+      l.position.x = -gap;
+      r.position.x = gap;
+      g.add(l, r);
+      g.visible = false;
+      this.propsRoot.add(g);
+      this.eyePairs.push({ group: g, timer: Math.random() * 3, on: false, absZ: 0, x: 0, y: 0 });
+    }
+
+    const holder = new THREE.Group();
+    holder.scale.setScalar(1.35);
+    holder.add(sharedModelLoader.getImmediateFallback('alpine-bear.glb'));
+    void sharedModelLoader.getInstance('alpine-bear.glb').then((loaded) => {
+      holder.clear();
+      holder.add(loaded);
+    });
+    holder.visible = false;
+    this.propsRoot.add(holder);
+    this.chaser = { mesh: holder, absZ: 0, x: 0, speed: 0, started: false, time: 0 };
+  }
+
+  updateNightHorror(dt: number, playerX: number, playerLocalZ: number, playerMs: number, halted: boolean): void {
+    if (!this.nightHorror) return;
+    const playerAbsZ = playerLocalZ + this.originZ;
+
+    // Olhos: aparecem à frente, nas bordas da mata, piscam e somem
+    for (const e of this.eyePairs) {
+      e.timer -= dt;
+      if (e.timer > 0) continue;
+      if (e.on) {
+        e.on = false;
+        e.group.visible = false;
+        e.timer = 0.8 + Math.random() * 3.5;
+      } else {
+        e.on = true;
+        e.absZ = playerAbsZ - (35 + Math.random() * 110);
+        const side = Math.random() < 0.5 ? -1 : 1;
+        e.x = this.getPisteCenterX(e.absZ) + side * (17 + Math.random() * 16);
+        e.y = this.getRawHeight(e.x, e.absZ) + 0.6 + Math.random() * 1.8;
+        e.group.visible = true;
+        e.timer = 0.5 + Math.random() * 1.7;
+      }
+      if (e.on) {
+        e.group.position.set(e.x, e.y - this.originY, e.absZ - this.originZ);
+        e.group.lookAt(playerX, e.y - this.originY, playerLocalZ);
+      }
+    }
+    for (const e of this.eyePairs) {
+      if (e.on) {
+        e.group.position.z = e.absZ - this.originZ;
+        e.group.position.y = e.y - this.originY;
+        // pisca rápido
+        e.group.visible = Math.sin((e.timer + e.absZ) * 40) > -0.9;
+      }
+    }
+
+    // Urso perseguidor
+    const c = this.chaser;
+    if (!c) return;
+    c.time += dt;
+    if (!c.started) {
+      if (c.time < 3.5) return; // dá tempo do jogador largar
+      c.started = true;
+      c.absZ = playerAbsZ + 75;
+      c.x = this.getPisteCenterX(c.absZ);
+      c.speed = 8;
+      c.mesh.visible = true;
+    }
+    if (halted) return;
+    const playerSpeed = Math.max(playerMs, 0);
+    const targetSpeed = Math.max(13 + c.time * 0.12, playerSpeed * 0.92);
+    c.speed += (Math.min(targetSpeed, 38) - c.speed) * Math.min(1, dt * 0.8);
+    // se o jogador ficou muito longe, urso acelera para manter a pressão
+    const gap = c.absZ - playerAbsZ;
+    if (gap > 110) c.speed = Math.max(c.speed, playerSpeed * 1.15);
+    c.absZ -= c.speed * dt;
+    c.x += (playerX - c.x) * Math.min(1, dt * 1.6);
+    const wy = this.getRawHeight(c.x, c.absZ);
+    const bob = Math.abs(Math.sin(c.time * 9)) * 0.25;
+    c.mesh.position.set(c.x, wy - this.originY + bob, c.absZ - this.originZ);
+    c.mesh.rotation.y = Math.PI / 2;
+  }
+
+  getChaser(): { x: number; absZ: number } | null {
+    const c = this.chaser;
+    return c && c.started ? { x: c.x, absZ: c.absZ } : null;
   }
 
   getGates(): WorldGate[] {

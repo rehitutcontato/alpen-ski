@@ -7,6 +7,11 @@
       "source": "/play",
       "destination": "/play/",
       "permanent": true
+    },
+    {
+      "source": "/downloads/ALPEN-Windows-Portable.exe",
+      "destination": "https://github.com/rehitutcontato/alpen-ski/releases/download/v1.0.0/ALPEN-Windows-Portable.exe",
+      "permanent": false
     }
   ],
   "rewrites": [

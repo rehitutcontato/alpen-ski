@@ -46,7 +46,12 @@ function parseManifest(raw: unknown): DownloadManifest {
     (typeof primary.path === 'string' && primary.path) ||
     `/downloads/${filename}`;
 
-  const url = rawUrl.startsWith('/') ? rawUrl : `/downloads/${rawUrl}`;
+  const url =
+    rawUrl.startsWith('https://') ||
+    rawUrl.startsWith('http://') ||
+    rawUrl.startsWith('/')
+      ? rawUrl
+      : `/downloads/${rawUrl}`;
 
   let sizeLabel = DEFAULT_MANIFEST.sizeLabel;
   if (typeof primary.sizeFormatted === 'string' && primary.sizeFormatted) {

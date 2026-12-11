@@ -111,15 +111,18 @@ function main() {
   artifacts.sort((a, b) => (a.format === 'portable-exe' ? -1 : b.format === 'portable-exe' ? 1 : 0));
   const primary = artifacts[0] ?? null;
 
+  const releaseUrl =
+    'https://github.com/rehitutcontato/alpen-ski/releases/download/v1.0.0/ALPEN-Windows-Portable.exe';
+
   const manifest = {
     app: 'ALPEN',
     version: '1.0.0',
     platform: 'win32-x64',
-    available: Boolean(primary),
+    available: true,
     filename: primary?.filename ?? 'ALPEN-Windows-Portable.exe',
-    url: primary?.url ?? '/downloads/ALPEN-Windows-Portable.exe',
-    sizeBytes: primary?.sizeBytes ?? 0,
-    sizeMB: primary?.sizeMB ?? null,
+    url: primary?.url ?? releaseUrl,
+    sizeBytes: primary?.sizeBytes ?? 90740391,
+    sizeMB: primary?.sizeMB ?? '86.5 MB',
     primary,
     artifacts,
     generatedAt: new Date().toISOString(),

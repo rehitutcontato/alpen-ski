@@ -116,13 +116,13 @@ export class CameraAndPOVRig {
       sheen: 0.75,
       sheenRoughness: 0.5,
       sheenColor: new THREE.Color(apparel.accentColor),
-      envMapIntensity: 0.85,
+      envMapIntensity: 0.35,
     });
     this.suitSecondaryMat = new THREE.MeshStandardMaterial({
       color: apparel.secondaryColor,
       roughness: 0.78,
       metalness: 0.06,
-      envMapIntensity: 0.75,
+      envMapIntensity: 0.3,
     });
     this.suitAccentMat = new THREE.MeshStandardMaterial({
       color: apparel.accentColor,

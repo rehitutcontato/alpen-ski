@@ -185,7 +185,13 @@ export class AlpenEngine {
         this.envRT = pmrem.fromScene(roomEnv, 0.04);
         this.scene.environment = this.envRT.texture;
         this.scene.environmentIntensity =
-          params.runConfig.timeOfDay === 'noite-tenebrosa' ? 0.03 : params.runConfig.timeOfDay === 'noite-iluminada' ? 0.3 : 0.72;
+          params.runConfig.timeOfDay === 'noite-tenebrosa'
+            ? 0.02
+            : params.runConfig.timeOfDay === 'noite-iluminada'
+              ? 0.07
+              : params.runConfig.timeOfDay === 'entardecer'
+                ? 0.22
+                : 0.28;
         roomEnv.dispose();
         pmrem.dispose();
       } catch {
@@ -270,6 +276,19 @@ export class AlpenEngine {
       this.alpenPostPass = null;
       return;
     }
+    const gl = this.renderer.getContext();
+    const supportsHalfFloatRT = this.renderer.capabilities.isWebGL2
+      ? Boolean(
+          gl.getExtension('EXT_color_buffer_float') ||
+            gl.getExtension('EXT_color_buffer_half_float')
+        )
+      : Boolean(gl.getExtension('EXT_color_buffer_half_float'));
+    if (!supportsHalfFloatRT) {
+      this.composer = null;
+      this.bloomPass = null;
+      this.alpenPostPass = null;
+      return;
+    }
     try {
       const rt = new THREE.WebGLRenderTarget(w, h, {
         type: THREE.HalfFloatType,
@@ -277,7 +296,17 @@ export class AlpenEngine {
       });
       const composer = new EffectComposer(this.renderer, rt);
       composer.addPass(new RenderPass(this.scene, this.camera));
-      const bloom = new UnrealBloomPass(new THREE.Vector2(w, h), 0.32, 0.28, 1.06);
+      const isHorrorNight = this.runConfig.timeOfDay === 'noite-tenebrosa';
+      const isLitNight = this.runConfig.timeOfDay === 'noite-iluminada';
+      const bloomThreshold = isHorrorNight ? 1.15 : isLitNight ? 1.45 : 1.75;
+      const bloomStrength = isHorrorNight ? 0.24 : isLitNight ? 0.18 : 0.14;
+      const bloomRadius = isHorrorNight ? 0.26 : 0.18;
+      const bloom = new UnrealBloomPass(
+        new THREE.Vector2(w, h),
+        bloomStrength,
+        bloomRadius,
+        bloomThreshold
+      );
       composer.addPass(bloom);
       composer.addPass(new OutputPass());
       const postPass = createAlpenPostPass(w / Math.max(1, h));

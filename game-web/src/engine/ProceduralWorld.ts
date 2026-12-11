@@ -332,8 +332,8 @@ function createGraniteBoulderGeometry(): THREE.BufferGeometry {
     const flattenBottom = vy < -0.35 ? 0.65 : 1.0;
     pos.setXYZ(i, vx * scale, vy * (0.58 + rn * 0.44) * flattenBottom, vz * scale);
   }
-  const faceted = geo.toNonIndexed();
-  geo.dispose();
+  const faceted = geo.index ? geo.toNonIndexed() : geo;
+  if (faceted !== geo) geo.dispose();
   faceted.computeVertexNormals();
   faceted.computeBoundingSphere();
   return faceted;
@@ -700,7 +700,7 @@ export class ProceduralWorld {
       vertexColors: true,
       roughness: 0.62,
       metalness: 0.04,
-      envMapIntensity: 0.78,
+      envMapIntensity: 0.08,
       flatShading: false,
     });
 
@@ -1143,14 +1143,14 @@ export class ProceduralWorld {
       color: 0x3b2618,
       roughness: 0.92,
       metalness: 0.02,
-      envMapIntensity: 0.55,
+      envMapIntensity: 0.12,
     });
 
     const foliageMat = new THREE.MeshStandardMaterial({
       color: 0xffffff, // Tinted per instance via setColorAt
       roughness: 0.84,
       metalness: 0.02,
-      envMapIntensity: 0.72,
+      envMapIntensity: 0.14,
     });
     foliageMat.userData.uTime = { value: 0 };
     foliageMat.onBeforeCompile = (shader) => {
@@ -1186,7 +1186,7 @@ export class ProceduralWorld {
       color: 0xf4f8ff,
       roughness: 0.62,
       metalness: 0.04,
-      envMapIntensity: 0.88,
+      envMapIntensity: 0.12,
     });
 
     this.treeTrunkInstanced = new THREE.InstancedMesh(pineParts.trunkGeo, trunkMat, this.treeCapacity);
@@ -1268,7 +1268,7 @@ export class ProceduralWorld {
       roughness: 0.9,
       metalness: 0.05,
       flatShading: true,
-      envMapIntensity: 0.68,
+      envMapIntensity: 0.15,
     });
     boulderMat.onBeforeCompile = (shader) => {
       shader.vertexShader =

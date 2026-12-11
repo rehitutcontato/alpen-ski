@@ -297,6 +297,7 @@ export function createAlpenTextureSuite(mobile = false): AlpenTextureSuite {
 }
 
 export const AlpenPostShader = {
+  name: 'AlpenPostShader',
   uniforms: {
     tDiffuse: { value: null as THREE.Texture | null },
     uTime: { value: 0 },
@@ -327,8 +328,8 @@ export const AlpenPostShader = {
 
     void main() {
       // Early-out fast path when all dynamic effects + vignette are inactive
-      float active = uVignette + uDangerPulse + uSpeedRatio + uShockwaveStrength;
-      if (active <= 0.001) {
+      float effectWeight = uVignette + uDangerPulse + uSpeedRatio + uShockwaveStrength;
+      if (effectWeight <= 0.001) {
         gl_FragColor = texture2D(tDiffuse, vUv);
         return;
       }

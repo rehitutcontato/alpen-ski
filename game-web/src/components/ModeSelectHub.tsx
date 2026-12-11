@@ -91,10 +91,25 @@ export const ModeSelectHub: React.FC<ModeSelectHubProps> = ({
     });
   };
 
+  const backdropImg =
+    activeTab === 'free' && session.preferredTime === 'entardecer'
+      ? './images/scroll-resort-golden.png'
+      : activeTab === 'free' &&
+          (session.preferredTime === 'noite-iluminada' || session.preferredTime === 'noite-tenebrosa')
+        ? './images/scroll-night-headlamp.png'
+        : './images/hero-pov-descent.png';
+
   return (
-    <main className="hub-scroll">
+    <main className="hub-scroll" style={{ position: 'relative' }}>
+      <div
+        className="hub-backdrop"
+        style={{ backgroundImage: `url(${backdropImg})` }}
+        aria-hidden="true"
+      />
       <div
         style={{
+          position: 'relative',
+          zIndex: 1,
           maxWidth: 1180,
           margin: '0 auto',
           display: 'flex',

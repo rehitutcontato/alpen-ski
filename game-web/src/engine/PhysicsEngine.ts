@@ -29,6 +29,8 @@ export interface PhysicsState {
   braking: boolean;
   tucking: boolean;
   surface: SurfaceType;
+  slopeNormal: THREE.Vector3;
+  justLandedImpact: number; // 0..1 landing knee-compression impulse
   distanceM: number;
   crashed: boolean;
   crashReason: string | null;
@@ -55,6 +57,8 @@ export class PhysicsEngine {
     this.runConfig = runConfig;
     const startX = world.getPisteCenterX(0);
     const startY = world.getLocalHeight(startX, 0);
+    const startNormal = world.getSlopeNormal(startX, 0, new THREE.Vector3());
+    const startSlopeDeg = THREE.MathUtils.radToDeg(Math.acos(THREE.MathUtils.clamp(startNormal.y, 0.2, 1)));
 
     this.state = {
       pos: new THREE.Vector3(startX, startY, 0),
@@ -62,7 +66,7 @@ export class PhysicsEngine {
       headingYaw: 0,
       leanAngle: 0,
       gForce: 1.0,
-      slopeDeg: 18,
+      slopeDeg: startSlopeDeg,
       speedMs: 5.5,
       speedKmh: 19.8,
       airborne: false,
@@ -74,6 +78,8 @@ export class PhysicsEngine {
       braking: false,
       tucking: false,
       surface: 'groomed',
+      slopeNormal: startNormal,
+      justLandedImpact: 0,
       distanceM: 0,
       crashed: false,
       crashReason: null,
@@ -90,6 +96,7 @@ export class PhysicsEngine {
   reset(world: ProceduralWorld): void {
     const startX = world.getPisteCenterX(-world.getOriginZ());
     const startY = world.getLocalHeight(startX, 0);
+    world.getSlopeNormal(startX, 0, this.state.slopeNormal);
     this.state.pos.set(startX, startY, 0);
     this.state.vel.set(0, 0, -5.5);
     this.state.headingYaw = 0;
@@ -101,6 +108,7 @@ export class PhysicsEngine {
     this.state.airBodyYawOffset = 0;
     this.state.activeGrab = 'none';
     this.state.grabsInJump.clear();
+    this.state.justLandedImpact = 0;
     this.state.crashed = false;
     this.state.crashReason = null;
     this.state.trauma = 0;
@@ -119,6 +127,7 @@ export class PhysicsEngine {
     const s = this.state;
     s.lastLandedTrick = null;
     s.trauma = Math.max(0, s.trauma - dt * 1.45);
+    s.justLandedImpact = Math.max(0, s.justLandedImpact - dt * 3.8);
 
     if (s.crashed) {
       s.vel.multiplyScalar(Math.max(0, 1 - dt * 4.5));
@@ -139,6 +148,7 @@ export class PhysicsEngine {
     const clampedDt = Math.min(dt, 0.04);
     const groundY = world.getLocalHeight(s.pos.x, s.pos.z);
     const normal = world.getSlopeNormal(s.pos.x, s.pos.z, this.tmpNormal);
+    s.slopeNormal.copy(normal);
     s.surface = world.getSurfaceAt(s.pos.x, s.pos.z);
 
     // Slope steepness angle
@@ -370,6 +380,8 @@ export class PhysicsEngine {
     const spinDeg = THREE.MathUtils.radToDeg(s.airSpinAccumRad);
     const fullSpins = Math.floor((spinDeg + 45) / 180) * 180;
     const grabs = Array.from(s.grabsInJump).filter((g) => g !== 'none');
+
+    s.justLandedImpact = Math.min(1, 0.28 + s.airtimeSec * 0.55);
 
     if (fullSpins >= 180 || grabs.length > 0 || s.airtimeSec > 0.85) {
       const grabNames = grabs.map((g) => g.toUpperCase()).join('+');

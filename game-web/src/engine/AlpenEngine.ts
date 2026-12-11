@@ -1,4 +1,9 @@
 import * as THREE from 'three';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import {
   ACADEMY_MISSIONS,
   GRAPHICS_PRESETS,
@@ -14,6 +19,7 @@ import {
   RunConfig,
   TelemetrySnapshot,
 } from '../types/game';
+import { AlpineSkyAndVista } from './AlpineSkyAndVista';
 import { AudioEngine } from './AudioEngine';
 import { CameraAndPOVRig } from './CameraAndPOVRig';
 import { sharedModelLoader } from './ModelLoader';
@@ -35,12 +41,39 @@ export interface EngineCallbacks {
   }) => void;
 }
 
+export interface AlpenDiagnostics {
+  fps: number;
+  drawCalls: number;
+  triangles: number;
+  geometries: number;
+  textures: number;
+  cameraMode: CameraMode;
+  timeOfDay: string;
+  weather: string;
+  biome: string;
+  speedKmh: number;
+  slopeDeg: number;
+  bloomEnabled: boolean;
+}
+
+declare global {
+  interface Window {
+    __ALPEN_DIAGNOSTICS__?: AlpenDiagnostics;
+  }
+}
+
 export class AlpenEngine {
   private container: HTMLElement;
   private renderer: THREE.WebGLRenderer;
   private scene: THREE.Scene;
   private camera: THREE.PerspectiveCamera;
+  private envRT: THREE.WebGLRenderTarget | null = null;
 
+  private composer: EffectComposer | null = null;
+  private bloomPass: UnrealBloomPass | null = null;
+  private useBloom = false;
+
+  private skyVista: AlpineSkyAndVista;
   private world: ProceduralWorld;
   private physics: PhysicsEngine;
   private rig: CameraAndPOVRig;
@@ -119,19 +152,40 @@ export class AlpenEngine {
     this.scene = new THREE.Scene();
     const w = Math.max(320, this.container.clientWidth);
     const h = Math.max(240, this.container.clientHeight);
-    this.camera = new THREE.PerspectiveCamera(74, w / h, 0.12, 420);
+    this.camera = new THREE.PerspectiveCamera(84, w / h, 0.14, 6500);
 
     this.renderer = new THREE.WebGLRenderer({
       antialias: params.graphics.preset === 'ultra' || params.graphics.preset === 'alto',
       powerPreference: 'high-performance',
     });
     this.renderer.setSize(w, h);
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.05;
-    this.applyGraphics(params.graphics);
-    this.container.appendChild(this.renderer.domElement);
+    this.renderer.toneMappingExposure =
+      params.runConfig.timeOfDay === 'noite-tenebrosa' ? 1.15 : 1.04;
+    this.renderer.info.autoReset = false;
+
+    // Bake studio IBL environment map so metallic edges, bindings, and gondola glass reflect properly
+    try {
+      const pmrem = new THREE.PMREMGenerator(this.renderer);
+      const roomEnv = new RoomEnvironment();
+      this.envRT = pmrem.fromScene(roomEnv, 0.04);
+      this.scene.environment = this.envRT.texture;
+      this.scene.environmentIntensity = 0.72;
+      roomEnv.dispose();
+      pmrem.dispose();
+    } catch {
+      // Safe fallback if PMREM unavailable on minimal software WebGL
+    }
 
     this.world = new ProceduralWorld(this.scene, this.runConfig, params.graphics.preset);
+    this.skyVista = new AlpineSkyAndVista(this.scene);
+    this.skyVista.applyAtmosphere(
+      this.runConfig.timeOfDay,
+      this.runConfig.weather,
+      this.world.getSunDirection()
+    );
+
     this.physics = new PhysicsEngine(this.world, this.equipment, this.apparel, this.runConfig);
     this.rig = new CameraAndPOVRig(
       this.scene,
@@ -147,16 +201,60 @@ export class AlpenEngine {
     );
     this.multiplayer = new MultiplayerManager(this.scene, this.world, this.runConfig);
 
+    this.initPostProcessing(w, h);
+    this.applyGraphics(params.graphics);
+    this.container.appendChild(this.renderer.domElement);
+
     this.setupMissionState();
     this.audio.applySettings(params.audioSettings);
     void this.audio.unlockAndStart(params.audioSettings);
 
-    window.addEventListener('keydown', this.onKeyDown);
-    window.addEventListener('keyup', this.onKeyUp);
+    window.addEventListener('keydown', this.onKeyDown, true);
+    window.addEventListener('keyup', this.onKeyUp, true);
     window.addEventListener('resize', this.onResize);
 
     this.lastFrameMs = performance.now();
     this.loop(this.lastFrameMs);
+  }
+
+  private isSoftwareWebGL(): boolean {
+    try {
+      const gl = this.renderer.getContext();
+      const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+      if (dbg) {
+        const name = String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) || '');
+        if (/swiftshader|llvmpipe|software|mesa/i.test(name)) {
+          return true;
+        }
+      }
+    } catch {
+      // ignore
+    }
+    return false;
+  }
+
+  private initPostProcessing(w: number, h: number): void {
+    if (this.isSoftwareWebGL()) {
+      this.composer = null;
+      this.bloomPass = null;
+      return;
+    }
+    try {
+      const rt = new THREE.WebGLRenderTarget(w, h, {
+        type: THREE.HalfFloatType,
+        samples: 0,
+      });
+      const composer = new EffectComposer(this.renderer, rt);
+      composer.addPass(new RenderPass(this.scene, this.camera));
+      const bloom = new UnrealBloomPass(new THREE.Vector2(w, h), 0.22, 0.4, 0.94);
+      composer.addPass(bloom);
+      composer.addPass(new OutputPass());
+      this.composer = composer;
+      this.bloomPass = bloom;
+    } catch {
+      this.composer = null;
+      this.bloomPass = null;
+    }
   }
 
   private setupMissionState(): void {
@@ -224,9 +322,17 @@ export class AlpenEngine {
   applyGraphics(graphics: GraphicsSettings): void {
     this.graphicsPreset = graphics.preset;
     const cfg = GRAPHICS_PRESETS[graphics.preset];
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, cfg.dprCap));
+    const dpr = Math.min(window.devicePixelRatio || 1, cfg.dprCap);
+    this.renderer.setPixelRatio(dpr);
     this.renderer.shadowMap.enabled = cfg.shadows;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.useBloom = Boolean(this.composer) && graphics.preset === 'ultra';
+    if (this.composer && this.container) {
+      const w = Math.max(320, this.container.clientWidth);
+      const h = Math.max(240, this.container.clientHeight);
+      this.composer.setPixelRatio(dpr);
+      this.composer.setSize(w, h);
+    }
     this.world?.applyGraphics(graphics.preset);
     this.particles?.applyGraphics(graphics.preset);
   }
@@ -236,6 +342,11 @@ export class AlpenEngine {
     this.multiplayer.dispose();
     this.particles.reset();
     this.world = new ProceduralWorld(this.scene, this.runConfig, this.graphicsPreset);
+    this.skyVista.applyAtmosphere(
+      this.runConfig.timeOfDay,
+      this.runConfig.weather,
+      this.world.getSunDirection()
+    );
     this.physics.reset(this.world);
     this.multiplayer = new MultiplayerManager(this.scene, this.world, this.runConfig);
     this.setupMissionState();
@@ -248,8 +359,8 @@ export class AlpenEngine {
     }
     if (!e.repeat) {
       if (e.code === 'Space') this.jumpEdgeQueued = true;
-      if (e.code === 'KeyC') this.rig.toggleCameraMode();
-      if (e.code === 'KeyM') this.callbacks.onMuteToggle();
+      if (e.code === 'KeyC' || e.key === 'c' || e.key === 'C') this.rig.toggleCameraMode();
+      if (e.code === 'KeyM' || e.key === 'm' || e.key === 'M') this.callbacks.onMuteToggle();
       if (e.code === 'KeyP' || e.code === 'Escape') this.callbacks.onPauseToggle();
     }
     this.keys.add(e.code);
@@ -266,6 +377,12 @@ export class AlpenEngine {
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(w, h);
+    if (this.composer) {
+      this.composer.setSize(w, h);
+    }
+    if (this.bloomPass) {
+      this.bloomPass.resolution.set(w, h);
+    }
   };
 
   private buildInputState(): InputState {
@@ -356,7 +473,8 @@ export class AlpenEngine {
       this.particles.update(rawDt, phys, isBoard);
     }
 
-    // Update camera & POV rig
+    // Update sky dome, distant Matterhorn peaks, cloud sea & camera rig
+    this.skyVista.update(rawDt, this.elapsedSec, phys.pos);
     this.rig.update(rawDt, phys);
 
     // Update Web Audio modulation
@@ -372,7 +490,12 @@ export class AlpenEngine {
       inResortZone: biome.inResortZone,
     });
 
-    this.renderer.render(this.scene, this.camera);
+    this.renderer.info.reset();
+    if (this.useBloom && this.composer) {
+      this.composer.render(rawDt);
+    } else {
+      this.renderer.render(this.scene, this.camera);
+    }
 
     // Notify completion/crash once
     if ((phys.crashed || this.runFinished) && !this.completionNotified) {
@@ -386,10 +509,24 @@ export class AlpenEngine {
       });
     }
 
-    // Throttle React telemetry updates (~20 Hz)
+    // Throttle React telemetry & diagnostics updates (~20 Hz)
     if (nowMs - this.lastHudMs > 50 || phys.crashed || this.runFinished) {
       this.lastHudMs = nowMs;
       this.emitTelemetry(biome.name);
+      window.__ALPEN_DIAGNOSTICS__ = {
+        fps: this.currentFps,
+        drawCalls: this.renderer.info.render.calls,
+        triangles: this.renderer.info.render.triangles,
+        geometries: this.renderer.info.memory.geometries,
+        textures: this.renderer.info.memory.textures,
+        cameraMode: this.rig.getCameraMode(),
+        timeOfDay: this.runConfig.timeOfDay,
+        weather: this.runConfig.weather,
+        biome: biome.name,
+        speedKmh: Math.round(phys.speedKmh),
+        slopeDeg: Math.round(phys.slopeDeg),
+        bloomEnabled: this.useBloom,
+      };
     }
   };
 
@@ -431,7 +568,11 @@ export class AlpenEngine {
         this.runConfig.missionId === 'M6' &&
         !this.missionComplete
       ) {
-        if (phys.lastLandedTrick.label.includes('180') || phys.lastLandedTrick.label.includes('360') || phys.lastLandedTrick.label.includes('540')) {
+        if (
+          phys.lastLandedTrick.label.includes('180') ||
+          phys.lastLandedTrick.label.includes('360') ||
+          phys.lastLandedTrick.label.includes('540')
+        ) {
           if (
             phys.lastLandedTrick.label.includes('INDY') ||
             phys.lastLandedTrick.label.includes('MUTE') ||
@@ -614,7 +755,7 @@ export class AlpenEngine {
       }
     }
 
-    const altitudeM = Math.max(420, Math.round(3842 + (this.world.getRawHeight(phys.pos.x, absZ) * 0.8)));
+    const altitudeM = Math.max(420, Math.round(3842 + this.world.getRawHeight(phys.pos.x, absZ) * 0.8));
 
     const surfaceLabels: Record<string, string> = {
       groomed: 'Pista Compactada',
@@ -667,13 +808,23 @@ export class AlpenEngine {
   dispose(): void {
     this.disposed = true;
     cancelAnimationFrame(this.rafId);
-    window.removeEventListener('keydown', this.onKeyDown);
-    window.removeEventListener('keyup', this.onKeyUp);
+    window.removeEventListener('keydown', this.onKeyDown, true);
+    window.removeEventListener('keyup', this.onKeyUp, true);
     window.removeEventListener('resize', this.onResize);
+    this.skyVista.dispose();
     this.world.dispose();
     this.rig.dispose();
     this.particles.dispose();
     this.multiplayer.dispose();
+    if (this.bloomPass) {
+      this.bloomPass.dispose();
+    }
+    if (this.composer) {
+      this.composer.dispose();
+    }
+    if (this.envRT) {
+      this.envRT.dispose();
+    }
     this.renderer.dispose();
     if (this.renderer.domElement.parentNode === this.container) {
       this.container.removeChild(this.renderer.domElement);

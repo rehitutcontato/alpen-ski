@@ -7,7 +7,7 @@ import {
   WeatherType,
 } from '../types/game';
 import { GRAPHICS_PRESETS } from '../data/catalog';
-import { sharedModelLoader } from './ModelLoader';
+import { getImmediatePineParts, sharedModelLoader } from './ModelLoader';
 
 export type SurfaceType = 'groomed' | 'ice' | 'powder' | 'crevasse';
 
@@ -61,15 +61,29 @@ export interface WorldStopZone {
 }
 
 interface TerrainChunk {
-  cz: number; // integer chunk index along -Z (0, 1, 2...) so absZ goes from -cz*CHUNK_L to -(cz+1)*CHUNK_L
+  cz: number;
   mesh: THREE.Mesh;
   geometry: THREE.BufferGeometry;
   treeIndices: number[];
+  rockIndices: number[];
 }
 
-const CHUNK_W = 260;
+interface LiftCableTrack {
+  towerAbsZs: number[];
+  cableHalfSpanX: number;
+  sheaveHeight: number;
+}
+
+interface GondolaInstance {
+  mesh: THREE.Group;
+  trackIdx: number;
+  side: -1 | 1; // +1 descending (-Z), -1 ascending (+Z)
+  t: number;
+}
+
+const CHUNK_W = 320;
 const CHUNK_L = 64;
-const SEG_X = 36;
+const SEG_X = 48;
 const SEG_Z = 16;
 const REBASE_STEP = 1024; // 16 chunks
 
@@ -104,6 +118,83 @@ function fbm(x: number, z: number): number {
   return v;
 }
 
+function ridgedNoise(x: number, z: number): number {
+  let v = 0;
+  let amp = 0.55;
+  let freq = 1;
+  for (let i = 0; i < 3; i++) {
+    const n = valueNoise2D(x * freq, z * freq) * 2 - 1;
+    const r = 1 - Math.abs(n);
+    v += r * r * amp;
+    freq *= 2.08;
+    amp *= 0.46;
+  }
+  return v;
+}
+
+function createFloodlightPoolTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    const grad = ctx.createRadialGradient(64, 64, 2, 64, 64, 62);
+    grad.addColorStop(0.0, 'rgba(255, 226, 176, 0.95)');
+    grad.addColorStop(0.35, 'rgba(255, 198, 130, 0.52)');
+    grad.addColorStop(0.7, 'rgba(255, 178, 108, 0.16)');
+    grad.addColorStop(1.0, 'rgba(255, 178, 108, 0.0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 128, 128);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function createChaletWindowTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 96;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    ctx.fillStyle = '#ffbe5c';
+    ctx.fillRect(0, 0, 128, 96);
+    const g = ctx.createLinearGradient(0, 0, 0, 96);
+    g.addColorStop(0, 'rgba(255, 240, 200, 0.45)');
+    g.addColorStop(1, 'rgba(217, 119, 6, 0.35)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 128, 96);
+
+    // Timber window mullions
+    ctx.fillStyle = '#29190e';
+    ctx.fillRect(0, 0, 128, 7);
+    ctx.fillRect(0, 89, 128, 7);
+    ctx.fillRect(0, 0, 7, 96);
+    ctx.fillRect(121, 0, 7, 96);
+    ctx.fillRect(61, 0, 6, 96);
+    ctx.fillRect(0, 45, 128, 6);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function createGraniteBoulderGeometry(): THREE.BufferGeometry {
+  const geo = new THREE.DodecahedronGeometry(1.5, 1);
+  const pos = geo.getAttribute('position') as THREE.BufferAttribute;
+  for (let i = 0; i < pos.count; i++) {
+    const vx = pos.getX(i);
+    const vy = pos.getY(i);
+    const vz = pos.getZ(i);
+    const n = valueNoise2D(vx * 1.4 + 3.1, vz * 1.4 + vy * 0.9);
+    const scale = 0.72 + n * 0.56;
+    pos.setXYZ(i, vx * scale, vy * (0.62 + n * 0.42), vz * scale);
+  }
+  geo.computeVertexNormals();
+  geo.computeBoundingSphere();
+  return geo;
+}
+
 export class ProceduralWorld {
   private scene: THREE.Scene;
   private worldRoot = new THREE.Group();
@@ -117,11 +208,21 @@ export class ProceduralWorld {
   private chunkPool: TerrainChunk[] = [];
   private terrainMat: THREE.MeshStandardMaterial;
 
-  private treeInstanced: THREE.InstancedMesh | null = null;
-  private treeCapacity = 700;
+  // 3-part synchronized instanced pine forest (trunk + foliage + snow_caps)
+  private treeTrunkInstanced: THREE.InstancedMesh | null = null;
+  private treeFoliageInstanced: THREE.InstancedMesh | null = null;
+  private treeSnowInstanced: THREE.InstancedMesh | null = null;
+  private treeCapacity = 900;
   private treeMatrices: THREE.Matrix4[] = [];
   private treeSlotsUsed: boolean[] = [];
   private treeWorldCoords: Array<{ x: number; absZ: number }> = [];
+
+  // Instanced granite alpine rock outcrops
+  private rockInstanced: THREE.InstancedMesh | null = null;
+  private rockCapacity = 240;
+  private rockMatrices: THREE.Matrix4[] = [];
+  private rockSlotsUsed: boolean[] = [];
+  private rockWorldCoords: Array<{ x: number; absZ: number }> = [];
 
   private gates: WorldGate[] = [];
   private bears: WorldBear[] = [];
@@ -130,17 +231,33 @@ export class ProceduralWorld {
   private stopZone: WorldStopZone | null = null;
   private finishAbsZ: number | null = null;
 
-  private chairliftGondolas: Array<{ mesh: THREE.Group; absZStart: number; absZEnd: number; side: number; t: number }> = [];
+  private liftTracks: LiftCableTrack[] = [];
+  private gondolas: GondolaInstance[] = [];
   private dynamicMarkers: THREE.Object3D[] = [];
 
   private sunLight: THREE.DirectionalLight;
   private hemiLight: THREE.HemisphereLight;
   private ambientLight: THREE.AmbientLight;
-  private pisteLights: THREE.PointLight[] = [];
+  private sunDir = new THREE.Vector3(-0.38, 0.52, -0.76).normalize();
+
+  // Shared material kit for resort architecture & lighting decals
+  private floodPoolTex: THREE.CanvasTexture;
+  private floodPoolMat: THREE.MeshBasicMaterial;
+  private floodLampMat: THREE.MeshStandardMaterial;
+  private chaletWindowTex: THREE.CanvasTexture;
+  private chaletWindowMat: THREE.MeshStandardMaterial;
+  private chaletWoodMat: THREE.MeshStandardMaterial;
+  private chaletStoneMat: THREE.MeshStandardMaterial;
+  private chaletRoofMat: THREE.MeshStandardMaterial;
+  private sharedSteelMat: THREE.MeshStandardMaterial;
+  private sharedCableMat: THREE.MeshStandardMaterial;
+  private sharedOrangePadMat: THREE.MeshStandardMaterial;
+  private sharedBlueBaliseMat: THREE.MeshStandardMaterial;
+  private sharedRedBaliseMat: THREE.MeshStandardMaterial;
 
   private runConfig: RunConfig;
   private graphicsPreset: GraphicsPreset;
-  private drawChunks = 7;
+  private drawChunks = 8;
 
   constructor(scene: THREE.Scene, config: RunConfig, preset: GraphicsPreset) {
     this.scene = scene;
@@ -152,24 +269,68 @@ export class ProceduralWorld {
     this.worldRoot.add(this.chunksRoot);
     this.worldRoot.add(this.propsRoot);
 
-    this.terrainMat = new THREE.MeshStandardMaterial({
-      vertexColors: true,
-      roughness: 0.72,
-      metalness: 0.06,
-      flatShading: false,
+    this.terrainMat = this.createTerrainMaterial();
+
+    // Shared material kit
+    this.floodPoolTex = createFloodlightPoolTexture();
+    this.floodPoolMat = new THREE.MeshBasicMaterial({
+      map: this.floodPoolTex,
+      color: 0xffd296,
+      transparent: true,
+      opacity: 0.0,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+    });
+    this.floodLampMat = new THREE.MeshStandardMaterial({
+      color: 0xfff7ed,
+      emissive: 0xffbe6b,
+      emissiveIntensity: 0.2,
+      roughness: 0.2,
+    });
+    this.chaletWindowTex = createChaletWindowTexture();
+    this.chaletWindowMat = new THREE.MeshStandardMaterial({
+      map: this.chaletWindowTex,
+      color: 0xffffff,
+      emissive: 0xffa73b,
+      emissiveMap: this.chaletWindowTex,
+      emissiveIntensity: 0.9,
+      roughness: 0.22,
+      metalness: 0.1,
+    });
+    this.chaletWoodMat = new THREE.MeshStandardMaterial({ color: 0x452918, roughness: 0.84 });
+    this.chaletStoneMat = new THREE.MeshStandardMaterial({ color: 0x525d6d, roughness: 0.9 });
+    this.chaletRoofMat = new THREE.MeshStandardMaterial({ color: 0xf4f8ff, roughness: 0.65 });
+    this.sharedSteelMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.82, roughness: 0.3 });
+    this.sharedCableMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.88, roughness: 0.32 });
+    this.sharedOrangePadMat = new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.55 });
+    this.sharedBlueBaliseMat = new THREE.MeshStandardMaterial({
+      color: 0x0ea5e9,
+      emissive: 0x0369a1,
+      emissiveIntensity: 0.35,
+      roughness: 0.35,
+    });
+    this.sharedRedBaliseMat = new THREE.MeshStandardMaterial({
+      color: 0xef4444,
+      emissive: 0x991b1b,
+      emissiveIntensity: 0.35,
+      roughness: 0.35,
     });
 
-    this.hemiLight = new THREE.HemisphereLight(0xdbeafe, 0x334155, 0.85);
-    this.ambientLight = new THREE.AmbientLight(0xcbd5e1, 0.35);
-    this.sunLight = new THREE.DirectionalLight(0xfff7ed, 1.85);
+    this.hemiLight = new THREE.HemisphereLight(0xdbeafe, 0x3b608c, 0.92);
+    this.ambientLight = new THREE.AmbientLight(0xcbd5e1, 0.32);
+    this.sunLight = new THREE.DirectionalLight(0xfff7ed, 2.0);
     this.sunLight.castShadow = GRAPHICS_PRESETS[preset].shadows;
     this.sunLight.shadow.mapSize.set(
       GRAPHICS_PRESETS[preset].shadowSize,
       GRAPHICS_PRESETS[preset].shadowSize
     );
+    this.sunLight.shadow.bias = -0.0005;
+    this.sunLight.shadow.normalBias = 0.03;
     this.sunLight.shadow.camera.near = 5;
-    this.sunLight.shadow.camera.far = 220;
-    const d = 75;
+    this.sunLight.shadow.camera.far = 230;
+    const d = 80;
     this.sunLight.shadow.camera.left = -d;
     this.sunLight.shadow.camera.right = d;
     this.sunLight.shadow.camera.top = d;
@@ -178,9 +339,117 @@ export class ProceduralWorld {
     this.scene.add(this.hemiLight, this.ambientLight, this.sunLight, this.sunLight.target);
 
     this.applyAtmosphere(config.timeOfDay, config.weather);
-    this.initTreeInstancing();
+    this.initTreeAndRockInstancing();
     this.buildStaticRunFeatures();
     this.updateChunks(0);
+  }
+
+  private createTerrainMaterial(): THREE.MeshStandardMaterial {
+    const mat = new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      roughness: 0.66,
+      metalness: 0.04,
+      envMapIntensity: 0.85,
+      flatShading: false,
+    });
+
+    mat.userData.uSparkleStrength = { value: 0.65 };
+
+    mat.onBeforeCompile = (shader) => {
+      shader.uniforms.uSparkleStrength = mat.userData.uSparkleStrength;
+
+      shader.vertexShader =
+        'attribute vec4 aTerrainMeta;\n' +
+        'varying vec4 vTerrainMeta;\n' +
+        'varying vec3 vTerrainNorm;\n' +
+        shader.vertexShader.replace(
+          '#include <begin_vertex>',
+          `#include <begin_vertex>
+           vTerrainMeta = aTerrainMeta;
+           vTerrainNorm = normalize(normal);`
+        );
+
+      shader.fragmentShader =
+        'uniform float uSparkleStrength;\n' +
+        'varying vec4 vTerrainMeta;\n' +
+        'varying vec3 vTerrainNorm;\n' +
+        `float alpenHash21(vec2 p) {
+          p = fract(p * vec2(127.1, 311.7));
+          p += dot(p, p + 34.12);
+          return fract(p.x * p.y);
+        }
+        float alpenNoise2(vec2 p) {
+          vec2 i = floor(p);
+          vec2 f = fract(p);
+          vec2 u = f * f * (3.0 - 2.0 * f);
+          return mix(
+            mix(alpenHash21(i), alpenHash21(i + vec2(1.0, 0.0)), u.x),
+            mix(alpenHash21(i + vec2(0.0, 1.0)), alpenHash21(i + vec2(1.0, 1.0)), u.x),
+            u.y
+          );
+        }\n` +
+        shader.fragmentShader
+          .replace(
+            '#include <color_fragment>',
+            `#include <color_fragment>
+             float pisteLat = vTerrainMeta.x;
+             float absWorldZ = vTerrainMeta.y;
+             float worldX = vTerrainMeta.z;
+             float iceCrevMask = vTerrainMeta.w;
+             vec2 wXZ = vec2(worldX, absWorldZ);
+
+             // Crisp groomed snowcat corduroy micro-ribs (anti-aliased)
+             float absLat = abs(pisteLat);
+             float groomedZone = 1.0 - smoothstep(14.5, 19.5, absLat);
+             float phase = pisteLat * 11.0;
+             float rib = sin(phase);
+             float aaAtten = 1.0 - smoothstep(0.6, 2.2, fwidth(phase));
+             float corduroy = rib * groomedZone * aaAtten * (1.0 - iceCrevMask);
+             diffuseColor.rgb *= (0.97 + 0.04 * corduroy);
+
+             // Subtle off-piste powder wind ripples
+             float powderRip = alpenNoise2(wXZ * vec2(0.22, 0.14));
+             float offPiste = smoothstep(15.0, 26.0, absLat);
+             diffuseColor.rgb *= (1.0 - offPiste * 0.06 * (1.0 - powderRip));
+
+             // Craggy alpine granite striations on steep canyon walls
+             float steepCliff = (1.0 - smoothstep(0.56, 0.78, vTerrainNorm.y)) * smoothstep(26.0, 42.0, absLat);
+             if (steepCliff > 0.01) {
+               float rockFissure = alpenNoise2(wXZ * vec2(0.18, 0.24));
+               float strata = alpenNoise2(vec2(worldX * 0.08 + absWorldZ * 0.08, vTerrainNorm.x * 3.0));
+               vec3 graniteCol = mix(vec3(0.15, 0.19, 0.25), vec3(0.36, 0.42, 0.50), rockFissure * 0.7 + strata * 0.3);
+               diffuseColor.rgb = mix(diffuseColor.rgb, graniteCol, steepCliff * 0.88);
+             }`
+          )
+          .replace(
+            '#include <roughnessmap_fragment>',
+            `#include <roughnessmap_fragment>
+             float iceFactor = clamp(vTerrainMeta.w, 0.0, 1.0);
+             float cordRough = (1.0 - smoothstep(14.5, 19.5, abs(vTerrainMeta.x))) * sin(vTerrainMeta.x * 11.0) * 0.08;
+             roughnessFactor = clamp(mix(roughnessFactor + cordRough, 0.18, iceFactor), 0.14, 0.95);`
+          )
+          .replace(
+            '#include <emissivemap_fragment>',
+            `#include <emissivemap_fragment>
+             // Subtle snow crystal micro-sparkles in sunlit/moonlit powder & corduroy
+             vec2 spCell = floor(vec2(vTerrainMeta.z, vTerrainMeta.y) * 5.2);
+             float spRnd = alpenHash21(spCell);
+             if (spRnd > 0.965 && uSparkleStrength > 0.05) {
+               vec3 viewDirSafe = normalize(vViewPosition + vec3(1e-5));
+               vec3 normSafe = normalize(vNormal + vec3(1e-5));
+               float glint = pow(max(0.0001, dot(normSafe, viewDirSafe)), 3.0);
+               float snowOnly = smoothstep(0.68, 0.88, vTerrainNorm.y);
+               totalEmissiveRadiance += vec3(0.75, 0.90, 1.0) * glint * snowOnly * uSparkleStrength * 0.48;
+             }`
+          );
+    };
+
+    mat.customProgramCacheKey = () => 'alpen-terrain-snow-v2';
+    return mat;
+  }
+
+  getSunDirection(): THREE.Vector3 {
+    return this.sunDir;
   }
 
   getOriginZ(): number {
@@ -195,7 +464,7 @@ export class ProceduralWorld {
    * Piste centerline X as a deterministic function of absolute distance downhill.
    */
   getPisteCenterX(absZ: number): number {
-    const dist = Math.max(0, -absZ);
+    const dist = -absZ;
     if (this.runConfig.mode === 'academy' && (this.runConfig.missionId === 'M4' || this.runConfig.missionId === 'M6')) {
       return Math.sin(dist * 0.004) * 6;
     }
@@ -222,7 +491,6 @@ export class ProceduralWorld {
     const crevasseCenterDist = cycleIndex * 2400 + 1580;
     const dz = Math.abs(dist - crevasseCenterDist);
     const centerX = this.getPisteCenterX(-crevasseCenterDist);
-    // Spans 130m across the valley so player must jump/speed-clear it
     if (dz < 7.2 && Math.abs(x - centerX) < 65) {
       const t = 1 - dz / 7.2;
       return 21 * Math.pow(t, 0.75);
@@ -235,7 +503,6 @@ export class ProceduralWorld {
     for (const k of this.kickers) {
       const dx = Math.abs(x - k.x);
       if (dx < k.width * 0.5) {
-        // Ramp rises from absZ + k.length (uphill) to absZ (lip)
         const relZ = absZ - k.absZ; // positive uphill of lip, 0 at lip
         if (relZ >= 0 && relZ <= k.length) {
           const t = 1 - relZ / k.length;
@@ -243,7 +510,6 @@ export class ProceduralWorld {
           const sideTaper = 1 - Math.pow(dx / (k.width * 0.5), 3);
           boost = Math.max(boost, rampH * sideTaper);
         } else if (relZ < 0 && relZ > -2.0) {
-          // Sharp lip drop
           const dropT = 1 + relZ / 2.0;
           boost = Math.max(boost, k.height * Math.max(0, dropT) * 0.25);
         }
@@ -253,23 +519,28 @@ export class ProceduralWorld {
   }
 
   getRawHeight(x: number, absZ: number): number {
-    const dist = Math.max(0, -absZ);
-    // Steady steepness oscillating smoothly between ~15° and ~29°
-    const baseDrop = -dist * 0.31 - Math.sin(dist * 0.005) * 14;
+    // Signed dist ensures continuous 19°-29° slope directly through z = 0 (no spawn plateau!)
+    const dist = -absZ;
+    const baseDrop = -dist * 0.34 - Math.sin(dist * 0.0048) * 12;
     const centerX = this.getPisteCenterX(absZ);
     const distFromPiste = Math.abs(x - centerX);
 
-    // Piste corridor is smooth groomed snow (~36m wide); flanks rise slightly into backcountry bowls
-    const corridorMask = Math.min(1, Math.max(0, (distFromPiste - 16) / 28));
-    const bowlWalls = Math.pow(Math.max(0, distFromPiste - 34) * 0.045, 1.45);
-    const macroUndulation = fbm(x * 0.014, absZ * 0.014) * (2.6 + corridorMask * 7.5);
+    // Groomed piste corridor (~36m wide), rolling shoulders (18..36m), steep U-shaped alpine canyon walls (36..160m)
+    const corridorMask = Math.min(1, Math.max(0, (distFromPiste - 16) / 26));
+    const wallEx = Math.max(0, distFromPiste - 26);
+    const bowlWalls = Math.pow(wallEx / 28, 1.58) * 9.5;
+    const cliffButtresses =
+      Math.max(0, Math.min(1, (distFromPiste - 42) / 55)) *
+      ridgedNoise(x * 0.022, absZ * 0.022) *
+      22;
+    const macroUndulation = fbm(x * 0.014, absZ * 0.014) * (2.2 + corridorMask * 6.8);
     const moguls =
       corridorMask *
       Math.sin(x * 0.35 + absZ * 0.22) *
       Math.cos(absZ * 0.28) *
-      0.55;
+      0.52;
 
-    let h = baseDrop + bowlWalls + macroUndulation + moguls;
+    let h = baseDrop + bowlWalls + cliffButtresses + macroUndulation + moguls;
     h += this.getKickerBoostAt(x, absZ);
     h -= this.getCrevasseDepthAt(x, absZ);
     return h;
@@ -284,15 +555,15 @@ export class ProceduralWorld {
     if (this.getCrevasseDepthAt(x, absZ) > 2.2) return 'crevasse';
     const centerX = this.getPisteCenterX(absZ);
     const distFromPiste = Math.abs(x - centerX);
-    if (distFromPiste > 22) return 'powder';
+    if (distFromPiste > 21) return 'powder';
     const patch = valueNoise2D(x * 0.06, absZ * 0.06);
-    if (this.runConfig.weather === 'neve-firme' && patch > 0.62) return 'ice';
+    if (this.runConfig.weather === 'neve-firme' && patch > 0.6) return 'ice';
     if (patch > 0.78) return 'ice';
     return 'groomed';
   }
 
   getSlopeNormal(x: number, localZ: number, out = new THREE.Vector3()): THREE.Vector3 {
-    const eps = 0.6;
+    const eps = 0.65;
     const hL = this.getLocalHeight(x - eps, localZ);
     const hR = this.getLocalHeight(x + eps, localZ);
     const hF = this.getLocalHeight(x, localZ - eps);
@@ -301,62 +572,107 @@ export class ProceduralWorld {
     return out;
   }
 
-  applyAtmosphere(time: TimeOfDay, weather: WeatherType): void {
-    let skyColor = 0x9ec5e8;
-    let fogColor = 0xcbe0f5;
-    let sunColor = 0xfff7ed;
-    let sunIntensity = 1.9;
-    let hemiIntensity = 0.9;
-    let ambientIntensity = 0.36;
-    let fogDensity = 0.0042;
+  private getRawSlopeNormal(x: number, absZ: number, out = new THREE.Vector3()): THREE.Vector3 {
+    const eps = 0.8;
+    const hL = this.getRawHeight(x - eps, absZ);
+    const hR = this.getRawHeight(x + eps, absZ);
+    const hF = this.getRawHeight(x, absZ - eps);
+    const hB = this.getRawHeight(x, absZ + eps);
+    out.set(hL - hR, 2 * eps, hF - hB).normalize();
+    return out;
+  }
 
-    if (time === 'entardecer') {
-      skyColor = 0x2f2544;
-      fogColor = 0xe89b72;
-      sunColor = 0xff9a5a;
-      sunIntensity = 1.65;
-      hemiIntensity = 0.75;
-      ambientIntensity = 0.3;
-      fogDensity = 0.0052;
-    } else if (time === 'noite-iluminada') {
-      skyColor = 0x091326;
-      fogColor = 0x10203a;
-      sunColor = 0x93c5fd;
-      sunIntensity = 0.95;
-      hemiIntensity = 0.55;
+  applyAtmosphere(time: TimeOfDay, weather: WeatherType): void {
+    let fogColor = 0xb8d7f2;
+    let sunColor = 0xfff8eb;
+    let sunIntensity = 2.15;
+    let hemiSky = 0xdbeafe;
+    let hemiGround = 0x4b709c;
+    let hemiIntensity = 0.95;
+    let ambientIntensity = 0.34;
+    let fogDensity = 0.00125;
+    let sparkle = 0.68;
+
+    if (time === 'dia') {
+      this.sunDir.set(-0.38, 0.52, -0.76).normalize();
+    } else if (time === 'entardecer') {
+      this.sunDir.set(-0.62, 0.16, -0.77).normalize();
+      fogColor = 0xe39e7c;
+      sunColor = 0xff9a52;
+      sunIntensity = 1.95;
+      hemiSky = 0x8e86b8;
+      hemiGround = 0x5c4a5e;
+      hemiIntensity = 0.85;
       ambientIntensity = 0.34;
-      fogDensity = 0.0058;
+      fogDensity = 0.00148;
+      sparkle = 0.55;
+    } else if (time === 'noite-iluminada') {
+      this.sunDir.set(0.32, 0.44, -0.84).normalize();
+      fogColor = 0x162742;
+      sunColor = 0x9ec5ff;
+      sunIntensity = 1.15;
+      hemiSky = 0x3b5c8a;
+      hemiGround = 0x1a2c47;
+      hemiIntensity = 0.68;
+      ambientIntensity = 0.34;
+      fogDensity = 0.00165;
+      sparkle = 0.35;
     } else if (time === 'noite-tenebrosa') {
-      skyColor = 0x020409;
-      fogColor = 0x03060c;
-      sunColor = 0x475569;
-      sunIntensity = 0.25;
-      hemiIntensity = 0.16;
-      ambientIntensity = 0.12;
-      fogDensity = 0.0115;
+      this.sunDir.set(0.28, 0.36, -0.89).normalize();
+      fogColor = 0x070d1a;
+      sunColor = 0x7094c4;
+      sunIntensity = 0.18;
+      hemiSky = 0x203252;
+      hemiGround = 0x0c1422;
+      hemiIntensity = 0.22;
+      ambientIntensity = 0.14;
+      fogDensity = 0.00215;
+      sparkle = 0.18;
     }
 
     if (weather === 'nevasca') {
-      fogDensity = Math.max(fogDensity, 0.0135);
+      fogDensity = time === 'noite-tenebrosa' ? 0.0052 : 0.0046;
+      sparkle *= 0.25;
       if (time === 'dia') {
-        skyColor = 0x8ea4b8;
-        fogColor = 0xb5c6d6;
-        sunIntensity = 1.1;
+        fogColor = 0xc2d2e3;
+        sunIntensity = 1.25;
       }
     } else if (weather === 'neve-firme') {
-      fogDensity *= 0.92;
+      fogDensity *= 0.9;
+      sparkle *= 1.15;
     }
 
-    this.scene.background = new THREE.Color(skyColor);
     this.scene.fog = new THREE.FogExp2(fogColor, fogDensity);
-
     this.sunLight.color.setHex(sunColor);
     this.sunLight.intensity = sunIntensity;
+    this.hemiLight.color.setHex(hemiSky);
+    this.hemiLight.groundColor.setHex(hemiGround);
     this.hemiLight.intensity = hemiIntensity;
     this.ambientLight.intensity = ambientIntensity;
 
-    for (const pl of this.pisteLights) {
-      pl.intensity = time === 'noite-iluminada' ? 18 : 0;
+    if (this.terrainMat.userData.uSparkleStrength) {
+      this.terrainMat.userData.uSparkleStrength.value = sparkle;
+    }
+
+    // Update zero-cost floodlight decals & warm chalet windows
+    if (time === 'entardecer') {
+      this.floodPoolMat.opacity = 0.42;
+      this.floodPoolMat.color.setHex(0xffb76b);
+      this.floodLampMat.emissiveIntensity = 2.8;
+      this.chaletWindowMat.emissiveIntensity = 1.85;
+    } else if (time === 'noite-iluminada') {
+      this.floodPoolMat.opacity = 0.56;
+      this.floodPoolMat.color.setHex(0xffd89b);
+      this.floodLampMat.emissiveIntensity = 3.2;
+      this.chaletWindowMat.emissiveIntensity = 2.2;
+    } else if (time === 'noite-tenebrosa') {
+      this.floodPoolMat.opacity = 0.06;
+      this.floodLampMat.emissiveIntensity = 0.25;
+      this.chaletWindowMat.emissiveIntensity = 0.85;
+    } else {
+      this.floodPoolMat.opacity = 0.0;
+      this.floodLampMat.emissiveIntensity = 0.15;
+      this.chaletWindowMat.emissiveIntensity = 0.45;
     }
   }
 
@@ -364,50 +680,93 @@ export class ProceduralWorld {
     this.graphicsPreset = preset;
     this.drawChunks = GRAPHICS_PRESETS[preset].drawDistanceChunks;
     this.sunLight.castShadow = GRAPHICS_PRESETS[preset].shadows;
+    if (this.treeTrunkInstanced && this.treeFoliageInstanced && this.treeSnowInstanced) {
+      const sh = GRAPHICS_PRESETS[preset].shadows;
+      this.treeTrunkInstanced.castShadow = sh;
+      this.treeFoliageInstanced.castShadow = sh;
+      this.treeSnowInstanced.castShadow = sh;
+    }
   }
 
-  private initTreeInstancing(): void {
-    const fallback = sharedModelLoader.getImmediateFallback('alpine-pine.glb');
-    // Merge simple tree proxy geometry for fast instancing
-    const trunkGeo = new THREE.ConeGeometry(1.7, 6.8, 7);
-    trunkGeo.translate(0, 3.4, 0);
-    const mat = new THREE.MeshStandardMaterial({
-      color: 0x184537,
-      roughness: 0.85,
-      flatShading: true,
+  private initTreeAndRockInstancing(): void {
+    const pineParts = getImmediatePineParts();
+    const shadows = GRAPHICS_PRESETS[this.graphicsPreset].shadows;
+
+    const trunkMat = new THREE.MeshStandardMaterial({
+      color: 0x3b2618,
+      roughness: 0.92,
+      metalness: 0.02,
+      envMapIntensity: 0.65,
     });
-    this.treeInstanced = new THREE.InstancedMesh(trunkGeo, mat, this.treeCapacity);
-    this.treeInstanced.castShadow = GRAPHICS_PRESETS[this.graphicsPreset].shadows;
-    this.treeInstanced.receiveShadow = true;
-    this.treeInstanced.frustumCulled = false;
+    const foliageMat = new THREE.MeshStandardMaterial({
+      color: 0x163d29,
+      roughness: 0.82,
+      metalness: 0.02,
+      envMapIntensity: 0.75,
+    });
+    const snowMat = new THREE.MeshStandardMaterial({
+      color: 0xf4f8ff,
+      roughness: 0.64,
+      metalness: 0.04,
+      envMapIntensity: 0.9,
+    });
+
+    this.treeTrunkInstanced = new THREE.InstancedMesh(pineParts.trunkGeo, trunkMat, this.treeCapacity);
+    this.treeFoliageInstanced = new THREE.InstancedMesh(pineParts.foliageGeo, foliageMat, this.treeCapacity);
+    this.treeSnowInstanced = new THREE.InstancedMesh(pineParts.snowGeo, snowMat, this.treeCapacity);
+
+    for (const im of [this.treeTrunkInstanced, this.treeFoliageInstanced, this.treeSnowInstanced]) {
+      im.castShadow = shadows;
+      im.receiveShadow = true;
+      im.frustumCulled = false;
+    }
 
     const zeroMat = new THREE.Matrix4().makeScale(0, 0, 0);
     for (let i = 0; i < this.treeCapacity; i++) {
       this.treeMatrices.push(zeroMat.clone());
       this.treeSlotsUsed.push(false);
       this.treeWorldCoords.push({ x: 0, absZ: 99999 });
-      this.treeInstanced.setMatrixAt(i, zeroMat);
+      this.treeTrunkInstanced.setMatrixAt(i, zeroMat);
+      this.treeFoliageInstanced.setMatrixAt(i, zeroMat);
+      this.treeSnowInstanced.setMatrixAt(i, zeroMat);
     }
-    this.treeInstanced.instanceMatrix.needsUpdate = true;
-    this.worldRoot.add(this.treeInstanced);
+    this.treeTrunkInstanced.instanceMatrix.needsUpdate = true;
+    this.treeFoliageInstanced.instanceMatrix.needsUpdate = true;
+    this.treeSnowInstanced.instanceMatrix.needsUpdate = true;
+    this.worldRoot.add(this.treeTrunkInstanced, this.treeFoliageInstanced, this.treeSnowInstanced);
 
-    // Upgrade instanced geometry once alpine-pine.glb finishes loading
-    void sharedModelLoader.getInstance('alpine-pine.glb').then((pine) => {
-      if (!this.treeInstanced) return;
-      let firstMesh: THREE.Mesh | null = null;
-      pine.traverse((obj) => {
-        if (!firstMesh && (obj as THREE.Mesh).isMesh) {
-          firstMesh = obj as THREE.Mesh;
-        }
-      });
-      if (firstMesh) {
-        const m = firstMesh as THREE.Mesh;
-        this.treeInstanced.geometry.dispose();
-        this.treeInstanced.geometry = m.geometry.clone();
-        this.treeInstanced.geometry.scale(1.2, 1.2, 1.2);
-      }
+    // Upgrade all 3 layers synchronously once alpine-pine.glb finishes loading
+    void sharedModelLoader.getPineInstancingParts().then((parts) => {
+      if (!this.treeTrunkInstanced || !this.treeFoliageInstanced || !this.treeSnowInstanced) return;
+      this.treeTrunkInstanced.geometry.dispose();
+      this.treeTrunkInstanced.geometry = parts.trunkGeo.clone();
+      this.treeFoliageInstanced.geometry.dispose();
+      this.treeFoliageInstanced.geometry = parts.foliageGeo.clone();
+      this.treeSnowInstanced.geometry.dispose();
+      this.treeSnowInstanced.geometry = parts.snowGeo.clone();
     });
-    void fallback;
+
+    // Instanced granite alpine boulders
+    const boulderGeo = createGraniteBoulderGeometry();
+    const boulderMat = new THREE.MeshStandardMaterial({
+      color: 0x475569,
+      roughness: 0.88,
+      metalness: 0.06,
+      flatShading: true,
+      envMapIntensity: 0.7,
+    });
+    this.rockInstanced = new THREE.InstancedMesh(boulderGeo, boulderMat, this.rockCapacity);
+    this.rockInstanced.castShadow = shadows;
+    this.rockInstanced.receiveShadow = true;
+    this.rockInstanced.frustumCulled = false;
+    for (let i = 0; i < this.rockCapacity; i++) {
+      this.rockMatrices.push(zeroMat.clone());
+      this.rockSlotsUsed.push(false);
+      this.rockWorldCoords.push({ x: 0, absZ: 99999 });
+      this.rockInstanced.setMatrixAt(i, zeroMat);
+    }
+    this.rockInstanced.instanceMatrix.needsUpdate = true;
+    this.worldRoot.add(this.rockInstanced);
   }
 
   private buildStaticRunFeatures(): void {
@@ -416,7 +775,6 @@ export class ProceduralWorld {
       this.addKicker(this.getPisteCenterX(-180), -180, 12, 18, 3.8);
       this.addKicker(this.getPisteCenterX(-340), -340, 13, 20, 4.2);
     } else if (this.runConfig.mode !== 'academy') {
-      // Place freestyle park kickers in first 3 cycles (7200m) and recycle logically
       for (let cycle = 0; cycle < 6; cycle++) {
         const base = cycle * 2400;
         for (const offset of [1040, 1180, 1310]) {
@@ -424,7 +782,6 @@ export class ProceduralWorld {
           const cx = this.getPisteCenterX(absZ);
           this.addKicker(cx + (offset === 1180 ? -6 : 5), absZ, 10, 16, 3.2);
         }
-        // Crevasse marker
         const crevZ = -(base + 1580);
         this.crevasses.push({
           absZCenter: crevZ,
@@ -468,28 +825,44 @@ export class ProceduralWorld {
       this.spawnFinishArch(this.finishAbsZ);
     }
 
-    // 3. Resort Chalets, Chairlift Towers & Piste Floodlights along Resort Biomes
+    // 3. Resort Architecture, Gondola Cableway, Floodlight Poles, Piste Balises & Bears
     if (this.runConfig.mode !== 'academy') {
       for (let cycle = 0; cycle < 4; cycle++) {
         const base = cycle * 2400;
-        this.spawnResortProps(base);
+        this.spawnResortProps(base, cycle);
+        this.spawnPisteBalises(base + 30, base + 470);
+        this.spawnPisteBalises(base + 980, base + 1390);
         this.spawnBearsForCycle(base);
       }
     } else {
-      this.spawnResortProps(0);
+      this.spawnResortProps(0, 0);
+      this.spawnPisteBalises(30, 620);
     }
   }
 
   private addKicker(x: number, absZ: number, width: number, length: number, height: number): void {
     this.kickers.push({ x, absZ, width, length, height });
-    // Add lip neon chevron flags
+
+    // Blue snow-paint takeoff line across lip
+    const lipStripe = new THREE.Mesh(
+      new THREE.PlaneGeometry(width * 0.92, 0.75),
+      new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.72, side: THREE.DoubleSide })
+    );
+    lipStripe.rotation.x = -Math.PI / 2;
+    const lipY = this.getRawHeight(x, absZ) + 0.08;
+    lipStripe.position.set(x, lipY, absZ);
+    lipStripe.userData = { absZ, rawY: lipY };
+    this.propsRoot.add(lipStripe);
+    this.dynamicMarkers.push(lipStripe);
+
+    // Lip neon chevron poles
     for (const side of [-width * 0.48, width * 0.48]) {
       const pole = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.06, 0.06, 2.2, 8),
-        new THREE.MeshStandardMaterial({ color: 0xf59e0b, emissive: 0xb45309, emissiveIntensity: 0.6 })
+        new THREE.CylinderGeometry(0.07, 0.07, 2.4, 8),
+        new THREE.MeshStandardMaterial({ color: 0xf59e0b, emissive: 0xd97706, emissiveIntensity: 0.75 })
       );
       const wx = x + side;
-      const wy = this.getRawHeight(wx, absZ) + 1.1;
+      const wy = this.getRawHeight(wx, absZ) + 1.2;
       pole.position.set(wx, wy, absZ);
       pole.userData = { absZ, rawY: wy };
       this.propsRoot.add(pole);
@@ -498,20 +871,43 @@ export class ProceduralWorld {
   }
 
   private addCrevasseBeacons(crevAbsZ: number): void {
-    const cx = this.getPisteCenterX(crevAbsZ + 45);
-    for (const offsetZ of [42, 14]) {
+    const cx = this.getPisteCenterX(crevAbsZ);
+    const iceMat = new THREE.MeshStandardMaterial({
+      color: 0x38bdf8,
+      emissive: 0x0284c7,
+      emissiveIntensity: 0.35,
+      roughness: 0.2,
+      metalness: 0.15,
+      transparent: true,
+      opacity: 0.85,
+    });
+
+    // Jagged cyan glacier serac shards along the chasm edge
+    for (let s = -24; s <= 24; s += 8) {
+      const wx = cx + s;
+      const az = crevAbsZ + 8.0;
+      const wy = this.getRawHeight(wx, az);
+      const shard = new THREE.Mesh(new THREE.ConeGeometry(1.1, 2.8 + Math.abs(s % 3), 5), iceMat);
+      shard.position.set(wx, wy + 0.9, az);
+      shard.rotation.set(0.22, s * 0.4, (s % 2) * 0.15);
+      shard.userData = { absZ: az, rawY: wy + 0.9 };
+      this.propsRoot.add(shard);
+      this.dynamicMarkers.push(shard);
+    }
+
+    for (const offsetZ of [44, 14]) {
       const az = crevAbsZ + offsetZ;
       for (const side of [-14, 14]) {
         const post = new THREE.Mesh(
-          new THREE.BoxGeometry(0.45, 2.6, 0.45),
+          new THREE.BoxGeometry(0.45, 2.8, 0.45),
           new THREE.MeshStandardMaterial({
             color: 0xef4444,
             emissive: 0xef4444,
-            emissiveIntensity: 1.4,
+            emissiveIntensity: 1.8,
           })
         );
         const wx = cx + side;
-        const wy = this.getRawHeight(wx, az) + 1.3;
+        const wy = this.getRawHeight(wx, az) + 1.4;
         post.position.set(wx, wy, az);
         post.userData = { absZ: az, rawY: wy };
         this.propsRoot.add(post);
@@ -540,11 +936,11 @@ export class ProceduralWorld {
 
     const tint = color === 'red' ? 0xef4444 : color === 'blue' ? 0x38bdf8 : 0xf97316;
     const beacon = new THREE.Mesh(
-      new THREE.RingGeometry(0.9, 1.1, 20),
-      new THREE.MeshBasicMaterial({ color: tint, side: THREE.DoubleSide, transparent: true, opacity: 0.42 })
+      new THREE.RingGeometry(0.95, 1.2, 24),
+      new THREE.MeshBasicMaterial({ color: tint, side: THREE.DoubleSide, transparent: true, opacity: 0.46 })
     );
     beacon.rotation.x = -Math.PI / 2;
-    beacon.position.y = 0.12;
+    beacon.position.y = 0.14;
     holder.add(beacon);
 
     void sharedModelLoader.getInstance(modelName).then((loaded) => {
@@ -552,10 +948,15 @@ export class ProceduralWorld {
       if (color === 'blue') {
         loaded.traverse((o) => {
           if ((o as THREE.Mesh).isMesh) {
-            const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial;
-            if (m && m.color) {
-              (o as THREE.Mesh).material = m.clone();
-              ((o as THREE.Mesh).material as THREE.MeshStandardMaterial).color.setHex(0x2563eb);
+            const mesh = o as THREE.Mesh;
+            const n = mesh.name.toLowerCase();
+            if (n.includes('flag_panel') || n.includes('pole_main')) {
+              const m = mesh.material as THREE.MeshStandardMaterial;
+              if (m && m.color) {
+                const cloned = m.clone();
+                cloned.color.setHex(0x2563eb);
+                mesh.material = cloned;
+              }
             }
           }
         });
@@ -572,7 +973,7 @@ export class ProceduralWorld {
     const mat = new THREE.MeshBasicMaterial({
       color: 0x10b981,
       transparent: true,
-      opacity: 0.32,
+      opacity: 0.36,
       side: THREE.DoubleSide,
     });
     const plane = new THREE.Mesh(geo, mat);
@@ -587,18 +988,17 @@ export class ProceduralWorld {
     const cx = this.getPisteCenterX(absZ);
     const wy = this.getRawHeight(cx, absZ);
     const arch = new THREE.Group();
-    const metal = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.8, roughness: 0.22 });
     const banner = new THREE.MeshStandardMaterial({
       color: 0x0ea5e9,
       emissive: 0x0284c7,
-      emissiveIntensity: 0.7,
+      emissiveIntensity: 1.1,
     });
-    const pL = new THREE.Mesh(new THREE.BoxGeometry(0.6, 7, 0.6), metal);
-    pL.position.set(-10, 3.5, 0);
-    const pR = new THREE.Mesh(new THREE.BoxGeometry(0.6, 7, 0.6), metal);
-    pR.position.set(10, 3.5, 0);
-    const top = new THREE.Mesh(new THREE.BoxGeometry(21, 1.4, 0.8), banner);
-    top.position.set(0, 6.8, 0);
+    const pL = new THREE.Mesh(new THREE.BoxGeometry(0.6, 7.2, 0.6), this.sharedSteelMat);
+    pL.position.set(-10, 3.6, 0);
+    const pR = new THREE.Mesh(new THREE.BoxGeometry(0.6, 7.2, 0.6), this.sharedSteelMat);
+    pR.position.set(10, 3.6, 0);
+    const top = new THREE.Mesh(new THREE.BoxGeometry(21, 1.5, 0.8), banner);
+    top.position.set(0, 6.9, 0);
     arch.add(pL, pR, top);
     arch.position.set(cx, wy, absZ);
     arch.userData = { absZ, rawY: wy };
@@ -606,86 +1006,273 @@ export class ProceduralWorld {
     this.dynamicMarkers.push(arch);
   }
 
-  private spawnResortProps(cycleBaseDist: number): void {
-    // Chalets + Chairlift towers on piste sides
-    for (let i = 0; i < 4; i++) {
-      const absZ = -(cycleBaseDist + 70 + i * 105);
+  private spawnPisteBalises(startDist: number, endDist: number): void {
+    for (let dist = startDist; dist <= endDist; dist += 38) {
+      const absZ = -dist;
+      const cx = this.getPisteCenterX(absZ);
+      for (const side of [-1, 1] as const) {
+        const wx = cx + side * 16.5;
+        const wy = this.getRawHeight(wx, absZ);
+        const pole = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.055, 0.055, 1.85, 6),
+          side < 0 ? this.sharedRedBaliseMat : this.sharedBlueBaliseMat
+        );
+        pole.position.set(wx, wy + 0.9, absZ);
+        pole.rotation.z = side * -0.06;
+        pole.userData = { absZ, rawY: wy + 0.9 };
+        this.propsRoot.add(pole);
+        this.dynamicMarkers.push(pole);
+      }
+    }
+  }
+
+  private buildLuxuryChalet(facingDirX: number): THREE.Group {
+    const chalet = new THREE.Group();
+
+    // Stone masonry base
+    const stoneBase = new THREE.Mesh(new THREE.BoxGeometry(10.4, 2.4, 8.6), this.chaletStoneMat);
+    stoneBase.position.y = 1.2;
+    stoneBase.castShadow = true;
+    stoneBase.receiveShadow = true;
+
+    // Upper dark timber floor
+    const upperTimber = new THREE.Mesh(new THREE.BoxGeometry(10.0, 2.8, 8.2), this.chaletWoodMat);
+    upperTimber.position.y = 3.8;
+    upperTimber.castShadow = true;
+    upperTimber.receiveShadow = true;
+
+    // Wrap-around timber balcony deck & railing facing the piste
+    const balconyFloor = new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.22, 8.8), this.chaletWoodMat);
+    balconyFloor.position.set(facingDirX * 5.6, 2.55, 0);
+    const balconyRail = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.9, 8.7), this.chaletWoodMat);
+    balconyRail.position.set(facingDirX * 6.5, 3.05, 0);
+
+    // Dual-pitched overhanging snow-laden gabled roof
+    const leftSlope = new THREE.Mesh(new THREE.BoxGeometry(7.2, 0.38, 10.2), this.chaletRoofMat);
+    leftSlope.position.set(-2.9, 6.2, 0);
+    leftSlope.rotation.z = 0.44;
+    leftSlope.castShadow = true;
+    leftSlope.receiveShadow = true;
+
+    const rightSlope = new THREE.Mesh(new THREE.BoxGeometry(7.2, 0.38, 10.2), this.chaletRoofMat);
+    rightSlope.position.set(2.9, 6.2, 0);
+    rightSlope.rotation.z = -0.44;
+    rightSlope.castShadow = true;
+    rightSlope.receiveShadow = true;
+
+    const roofRidge = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.45, 10.2), this.chaletRoofMat);
+    roofRidge.position.set(0, 7.6, 0);
+
+    const gableFill = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.1, 4.9, 2.6, 4),
+      this.chaletWoodMat
+    );
+    gableFill.rotation.y = Math.PI / 4;
+    gableFill.scale.set(1.05, 1.0, 0.84);
+    gableFill.position.y = 5.95;
+
+    // Stone chimney
+    const chimney = new THREE.Mesh(new THREE.BoxGeometry(0.95, 2.4, 0.95), this.chaletStoneMat);
+    chimney.position.set(-facingDirX * 1.8, 7.7, -1.8);
+
+    // Warm glowing multi-pane windows (upper & lower, front & end faces)
+    const winUpper = new THREE.Mesh(new THREE.PlaneGeometry(4.4, 1.8), this.chaletWindowMat);
+    winUpper.position.set(facingDirX * 5.04, 3.9, 0);
+    winUpper.rotation.y = facingDirX > 0 ? Math.PI / 2 : -Math.PI / 2;
+
+    const winLower = new THREE.Mesh(new THREE.PlaneGeometry(4.0, 1.5), this.chaletWindowMat);
+    winLower.position.set(facingDirX * 5.24, 1.35, 0);
+    winLower.rotation.y = facingDirX > 0 ? Math.PI / 2 : -Math.PI / 2;
+
+    const winSide = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 1.5), this.chaletWindowMat);
+    winSide.position.set(0, 3.85, 4.14);
+
+    chalet.add(
+      stoneBase,
+      upperTimber,
+      balconyFloor,
+      balconyRail,
+      leftSlope,
+      rightSlope,
+      roofRidge,
+      gableFill,
+      chimney,
+      winUpper,
+      winLower,
+      winSide
+    );
+    return chalet;
+  }
+
+  private buildFloodlightPole(side: number): THREE.Group {
+    const poleGroup = new THREE.Group();
+    const pad = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.34, 1.4, 10), this.sharedOrangePadMat);
+    pad.position.y = 0.7;
+
+    const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.14, 8.6, 8), this.sharedSteelMat);
+    mast.position.y = 4.3;
+    mast.castShadow = true;
+
+    const arm = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.12, 0.14), this.sharedSteelMat);
+    arm.position.set(-side * 0.5, 8.5, 0);
+
+    const lampHead = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.22, 0.38), this.floodLampMat);
+    lampHead.position.set(-side * 0.95, 8.42, 0);
+    lampHead.rotation.z = side * 0.35;
+
+    poleGroup.add(pad, mast, arm, lampHead);
+    return poleGroup;
+  }
+
+  private spawnResortProps(cycleBaseDist: number, cycleIdx: number): void {
+    const tmpNormal = new THREE.Vector3();
+    const upVec = new THREE.Vector3(0, 1, 0);
+
+    // 1. Luxury Timber-and-Stone Chalets & Zero-Lag Floodlight Poles on resort flanks
+    for (let i = 0; i < 5; i++) {
+      const absZ = -(cycleBaseDist + 65 + i * 88);
       const cx = this.getPisteCenterX(absZ);
       const side = i % 2 === 0 ? -1 : 1;
-      const wx = cx + side * 26;
-      const wy = this.getRawHeight(wx, absZ);
 
-      // Luxury A-frame Alpine Chalet
-      const chalet = new THREE.Group();
-      const wood = new THREE.MeshStandardMaterial({ color: 0x3b2618, roughness: 0.8 });
-      const roofMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.6 });
-      const winMat = new THREE.MeshStandardMaterial({
-        color: 0xfbbf24,
-        emissive: 0xf59e0b,
-        emissiveIntensity: 1.2,
-      });
-      const body = new THREE.Mesh(new THREE.BoxGeometry(8, 4.5, 7), wood);
-      body.position.y = 2.25;
-      const roof = new THREE.Mesh(new THREE.ConeGeometry(6.8, 4.0, 4), roofMat);
-      roof.rotation.y = Math.PI / 4;
-      roof.position.y = 6.2;
-      const win = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 1.6), winMat);
-      win.position.set(-side * 4.05, 2.5, 0);
-      win.rotation.y = side > 0 ? -Math.PI / 2 : Math.PI / 2;
-      chalet.add(body, roof, win);
-      chalet.position.set(wx, wy, absZ);
-      chalet.userData = { absZ, rawY: wy };
+      // Place chalets strictly on the outer shoulder (32..38m from center) so sightline stays wide open
+      const chaletX = cx + side * (33 + (i % 2) * 3);
+      const chaletY = this.getRawHeight(chaletX, absZ) - 0.55;
+      const chalet = this.buildLuxuryChalet(-side);
+      chalet.position.set(chaletX, chaletY, absZ);
+      chalet.rotation.y = side * 0.12;
+      chalet.userData = { absZ, rawY: chaletY };
       this.propsRoot.add(chalet);
       this.dynamicMarkers.push(chalet);
 
-      // Chairlift Tower on right side
-      const towerX = cx + 22;
-      const towerY = this.getRawHeight(towerX, absZ);
-      const towerHolder = new THREE.Group();
-      const towerFallback = sharedModelLoader.getImmediateFallback('chairlift-tower.glb');
-      towerHolder.add(towerFallback);
-      towerHolder.position.set(towerX, towerY, absZ);
-      towerHolder.userData = { absZ, rawY: towerY };
-      this.propsRoot.add(towerHolder);
-      this.dynamicMarkers.push(towerHolder);
-      void sharedModelLoader.getInstance('chairlift-tower.glb').then((loaded) => {
-        towerHolder.remove(towerFallback);
-        towerHolder.add(loaded);
-      });
+      // Floodlight pole + slope-aligned light-pool ground decal (zero dynamic PointLight cost!)
+      const poleSide = i % 2 === 0 ? -1 : 1;
+      const poleX = cx + poleSide * 18.2;
+      const poleY = this.getRawHeight(poleX, absZ);
+      const pole = this.buildFloodlightPole(poleSide);
+      pole.position.set(poleX, poleY, absZ);
+      pole.userData = { absZ, rawY: poleY };
+      this.propsRoot.add(pole);
+      this.dynamicMarkers.push(pole);
 
-      // Piste night floodlight
-      const pl = new THREE.PointLight(0xe0f2fe, this.runConfig.timeOfDay === 'noite-iluminada' ? 18 : 0, 55, 1.5);
-      pl.position.set(cx + side * 14, this.getRawHeight(cx, absZ) + 9, absZ);
-      pl.userData = { absZ, rawY: pl.position.y };
-      this.propsRoot.add(pl);
-      this.dynamicMarkers.push(pl);
-      this.pisteLights.push(pl);
+      const poolX = cx + poleSide * 9.5;
+      const poolY = this.getRawHeight(poolX, absZ) + 0.11;
+      this.getRawSlopeNormal(poolX, absZ, tmpNormal);
+      const poolMesh = new THREE.Mesh(new THREE.PlaneGeometry(34, 34), this.floodPoolMat);
+      poolMesh.quaternion.setFromUnitVectors(upVec, tmpNormal);
+      poolMesh.rotateX(-Math.PI / 2);
+      poolMesh.position.set(poolX, poolY, absZ);
+      poolMesh.userData = { absZ, rawY: poolY };
+      this.propsRoot.add(poolMesh);
+      this.dynamicMarkers.push(poolMesh);
     }
 
-    // Animated Gondola along lift cable
-    if (cycleBaseDist === 0) {
-      for (let g = 0; g < 3; g++) {
-        const gondola = new THREE.Group();
-        const cabin = new THREE.Mesh(
-          new THREE.BoxGeometry(1.9, 1.8, 2.2),
-          new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.75, roughness: 0.2 })
-        );
-        const glass = new THREE.Mesh(
-          new THREE.BoxGeometry(1.96, 0.9, 1.8),
-          new THREE.MeshStandardMaterial({ color: 0x0f172a, metalness: 0.9, roughness: 0.1 })
-        );
-        glass.position.y = 0.2;
-        gondola.add(cabin, glass);
-        this.propsRoot.add(gondola);
-        this.chairliftGondolas.push({
-          mesh: gondola,
-          absZStart: -40,
-          absZEnd: -440,
-          side: 22,
-          t: g / 3,
-        });
+    // 2. Gondola Cableway Pylons + Continuous Steel Cables + Suspended Moving Gondolas
+    const towerAbsZs: number[] = [];
+    for (let t = 0; t < 5; t++) {
+      towerAbsZs.push(-(cycleBaseDist + 48 + t * 98));
+    }
+
+    const trackIdx = this.liftTracks.length;
+    const trackRecord: LiftCableTrack = {
+      towerAbsZs,
+      cableHalfSpanX: 3.3,
+      sheaveHeight: 12.45,
+    };
+    this.liftTracks.push(trackRecord);
+
+    void sharedModelLoader.getChairliftParts().then((parts) => {
+      if (this.propsRoot.parent !== this.worldRoot) return;
+      trackRecord.cableHalfSpanX = parts.cableHalfSpanX;
+      trackRecord.sheaveHeight = parts.sheaveHeight;
+
+      // Place stationary galvanized pylons at each tower station
+      for (const az of towerAbsZs) {
+        const tx = this.getPisteCenterX(az) + 25.5;
+        const ty = this.getRawHeight(tx, az) - 0.15;
+        const pylon = parts.pylonTemplate.clone(true);
+        pylon.position.set(tx, ty - this.originY, az - this.originZ);
+        pylon.userData = { absZ: az, rawY: ty };
+        this.propsRoot.add(pylon);
+        this.dynamicMarkers.push(pylon);
       }
-    }
+
+      // Build continuous haul & return steel catenary cables between consecutive towers
+      for (const sideSign of [-1, 1] as const) {
+        const pts: THREE.Vector3[] = [];
+        for (let i = 0; i < towerAbsZs.length - 1; i++) {
+          const az0 = towerAbsZs[i];
+          const az1 = towerAbsZs[i + 1];
+          const tx0 = this.getPisteCenterX(az0) + 25.5 + sideSign * parts.cableHalfSpanX;
+          const ty0 = this.getRawHeight(this.getPisteCenterX(az0) + 25.5, az0) - 0.15 + parts.sheaveHeight;
+          const tx1 = this.getPisteCenterX(az1) + 25.5 + sideSign * parts.cableHalfSpanX;
+          const ty1 = this.getRawHeight(this.getPisteCenterX(az1) + 25.5, az1) - 0.15 + parts.sheaveHeight;
+
+          const subSteps = 6;
+          for (let s = 0; s < (i === towerAbsZs.length - 2 ? subSteps + 1 : subSteps); s++) {
+            const u = s / subSteps;
+            const px = THREE.MathUtils.lerp(tx0, tx1, u);
+            const sag = Math.sin(u * Math.PI) * 1.15;
+            const py = THREE.MathUtils.lerp(ty0, ty1, u) - sag;
+            const pz = THREE.MathUtils.lerp(az0, az1, u);
+            pts.push(new THREE.Vector3(px, py, pz));
+          }
+        }
+
+        // Convert world points into local propsRoot space (originZ, originY) and keep raw anchor for rebase
+        const anchorAz = towerAbsZs[0];
+        const anchorY = 0;
+        const localCurvePts = pts.map(
+          (p) => new THREE.Vector3(p.x, p.y - anchorY, p.z - anchorAz)
+        );
+        const curve = new THREE.CatmullRomCurve3(localCurvePts);
+        const cableGeo = new THREE.TubeGeometry(curve, 52, 0.045, 5, false);
+        const cableMesh = new THREE.Mesh(cableGeo, this.sharedCableMat);
+        cableMesh.position.set(0, anchorY - this.originY, anchorAz - this.originZ);
+        cableMesh.userData = { absZ: anchorAz, rawY: anchorY };
+        this.propsRoot.add(cableMesh);
+        this.dynamicMarkers.push(cableMesh);
+      }
+
+      // Spawn suspended glass-and-aluminum gondolas along both cables (only first 2 cycles to stay lightweight)
+      if (cycleIdx < 2) {
+        const gondolaCount = 6;
+        for (let g = 0; g < gondolaCount; g++) {
+          const gondola = parts.gondolaTemplate.clone(true);
+          const sideSign: -1 | 1 = g % 2 === 0 ? 1 : -1;
+          this.propsRoot.add(gondola);
+          this.gondolas.push({
+            mesh: gondola,
+            trackIdx,
+            side: sideSign,
+            t: (g / gondolaCount + cycleIdx * 0.17) % 1,
+          });
+        }
+      }
+    });
+  }
+
+  private sampleCablePoint(track: LiftCableTrack, side: -1 | 1, t: number): { x: number; rawY: number; absZ: number } {
+    const spans = track.towerAbsZs.length - 1;
+    const scaled = THREE.MathUtils.clamp(t, 0, 0.9999) * spans;
+    const idx = Math.floor(scaled);
+    const u = scaled - idx;
+
+    const az0 = track.towerAbsZs[idx];
+    const az1 = track.towerAbsZs[idx + 1];
+    const cx0 = this.getPisteCenterX(az0) + 25.5;
+    const cx1 = this.getPisteCenterX(az1) + 25.5;
+
+    const x0 = cx0 + side * track.cableHalfSpanX;
+    const x1 = cx1 + side * track.cableHalfSpanX;
+    const y0 = this.getRawHeight(cx0, az0) - 0.15 + track.sheaveHeight;
+    const y1 = this.getRawHeight(cx1, az1) - 0.15 + track.sheaveHeight;
+
+    const sag = Math.sin(u * Math.PI) * 1.15;
+    return {
+      x: THREE.MathUtils.lerp(x0, x1, u),
+      rawY: THREE.MathUtils.lerp(y0, y1, u) - sag,
+      absZ: THREE.MathUtils.lerp(az0, az1, u),
+    };
   }
 
   private spawnBearsForCycle(cycleBaseDist: number): void {
@@ -724,7 +1311,6 @@ export class ProceduralWorld {
 
   /**
    * Rebase floating origin whenever player moves past -REBASE_STEP in local Z.
-   * Returns shift deltas applied to player local position.
    */
   maybeRebaseOrigin(playerLocalZ: number): { deltaZ: number; deltaY: number } {
     if (playerLocalZ > -REBASE_STEP) {
@@ -736,19 +1322,18 @@ export class ProceduralWorld {
     const deltaZ = REBASE_STEP;
     const deltaY = prevOriginY - this.originY;
 
-    // Reposition active chunks
     for (const chunk of this.chunks.values()) {
       this.rebuildChunkGeometry(chunk, chunk.cz);
     }
-    // Reposition static props cleanly
+
     for (const obj of this.dynamicMarkers) {
       const absZ = obj.userData.absZ as number;
       const rawY = obj.userData.rawY as number;
       obj.position.z = absZ - this.originZ;
       obj.position.y = rawY - this.originY;
     }
-    // Reposition tree instances
-    if (this.treeInstanced) {
+
+    if (this.treeTrunkInstanced && this.treeFoliageInstanced && this.treeSnowInstanced) {
       const dummy = new THREE.Object3D();
       for (let i = 0; i < this.treeCapacity; i++) {
         if (!this.treeSlotsUsed[i]) continue;
@@ -759,36 +1344,57 @@ export class ProceduralWorld {
         dummy.position.z = coord.absZ - this.originZ;
         dummy.updateMatrix();
         this.treeMatrices[i].copy(dummy.matrix);
-        this.treeInstanced.setMatrixAt(i, dummy.matrix);
+        this.treeTrunkInstanced.setMatrixAt(i, dummy.matrix);
+        this.treeFoliageInstanced.setMatrixAt(i, dummy.matrix);
+        this.treeSnowInstanced.setMatrixAt(i, dummy.matrix);
       }
-      this.treeInstanced.instanceMatrix.needsUpdate = true;
+      this.treeTrunkInstanced.instanceMatrix.needsUpdate = true;
+      this.treeFoliageInstanced.instanceMatrix.needsUpdate = true;
+      this.treeSnowInstanced.instanceMatrix.needsUpdate = true;
     }
+
+    if (this.rockInstanced) {
+      const dummy = new THREE.Object3D();
+      for (let i = 0; i < this.rockCapacity; i++) {
+        if (!this.rockSlotsUsed[i]) continue;
+        const coord = this.rockWorldCoords[i];
+        const rawY = this.getRawHeight(coord.x, coord.absZ);
+        this.rockMatrices[i].decompose(dummy.position, dummy.quaternion, dummy.scale);
+        dummy.position.y = rawY - this.originY - 0.35;
+        dummy.position.z = coord.absZ - this.originZ;
+        dummy.updateMatrix();
+        this.rockMatrices[i].copy(dummy.matrix);
+        this.rockInstanced.setMatrixAt(i, dummy.matrix);
+      }
+      this.rockInstanced.instanceMatrix.needsUpdate = true;
+    }
+
     return { deltaZ, deltaY };
   }
 
   updateChunks(playerLocalZ: number): void {
     const playerAbsZ = playerLocalZ + this.originZ;
     const currentCz = Math.max(0, Math.floor(-playerAbsZ / CHUNK_L));
-    const minCz = Math.max(0, currentCz - 2);
+    const minCz = currentCz - 1;
     const maxCz = currentCz + this.drawChunks;
 
-    // Recycle out-of-range chunks
     for (const [cz, chunk] of this.chunks.entries()) {
       if (cz < minCz || cz > maxCz) {
         this.chunksRoot.remove(chunk.mesh);
         this.releaseTreeSlots(chunk.treeIndices);
+        this.releaseRockSlots(chunk.rockIndices);
         chunk.treeIndices = [];
+        chunk.rockIndices = [];
         this.chunks.delete(cz);
         this.chunkPool.push(chunk);
       }
     }
 
-    // Create / pull missing chunks
     for (let cz = minCz; cz <= maxCz; cz++) {
       if (!this.chunks.has(cz)) {
         const chunk = this.chunkPool.pop() ?? this.createEmptyChunk();
         this.rebuildChunkGeometry(chunk, cz);
-        this.populateTreesForChunk(chunk, cz);
+        this.populateTreesAndRocksForChunk(chunk, cz);
         this.chunks.set(cz, chunk);
         this.chunksRoot.add(chunk.mesh);
       }
@@ -796,13 +1402,14 @@ export class ProceduralWorld {
   }
 
   private createEmptyChunk(): TerrainChunk {
-    // Extra row/col on skirts (-1 and +1) -> (SEG_X + 1) * (SEG_Z + 1) + skirt ring
     const geo = new THREE.BufferGeometry();
     const cols = SEG_X + 1;
     const rows = SEG_Z + 1;
     const vertCount = cols * rows;
     const positions = new Float32Array(vertCount * 3);
+    const normals = new Float32Array(vertCount * 3);
     const colors = new Float32Array(vertCount * 3);
+    const meta = new Float32Array(vertCount * 4);
     const indices: number[] = [];
 
     for (let rz = 0; rz < SEG_Z; rz++) {
@@ -811,18 +1418,21 @@ export class ProceduralWorld {
         const b = a + 1;
         const c = (rz + 1) * cols + rx;
         const d = c + 1;
-        indices.push(a, c, b, b, c, d);
+        // Counter-clockwise winding when viewed from +Y skyward
+        indices.push(a, b, c, b, d, c);
       }
     }
 
     geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    geo.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
     geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    geo.setAttribute('aTerrainMeta', new THREE.BufferAttribute(meta, 4));
     geo.setIndex(indices);
 
     const mesh = new THREE.Mesh(geo, this.terrainMat);
     mesh.receiveShadow = true;
     mesh.frustumCulled = true;
-    return { cz: -1, mesh, geometry: geo, treeIndices: [] };
+    return { cz: -1, mesh, geometry: geo, treeIndices: [], rockIndices: [] };
   }
 
   private rebuildChunkGeometry(chunk: TerrainChunk, cz: number): void {
@@ -830,14 +1440,18 @@ export class ProceduralWorld {
     const absZStart = -cz * CHUNK_L;
     const cols = SEG_X + 1;
     const posAttr = chunk.geometry.getAttribute('position') as THREE.BufferAttribute;
+    const normAttr = chunk.geometry.getAttribute('normal') as THREE.BufferAttribute;
     const colAttr = chunk.geometry.getAttribute('color') as THREE.BufferAttribute;
+    const metaAttr = chunk.geometry.getAttribute('aTerrainMeta') as THREE.BufferAttribute;
 
-    const cGroomed = new THREE.Color(0xf1f5f9);
-    const cCorduroy = new THREE.Color(0xe2e8f0);
+    const cGroomed = new THREE.Color(0xf6faff);
     const cIce = new THREE.Color(0x93c5fd);
-    const cPowder = new THREE.Color(0xffffff);
+    const cPowder = new THREE.Color(0xeef5ff);
     const cCrevasse = new THREE.Color(0x0ea5e9);
+    const cCrevDeep = new THREE.Color(0x082f49);
+    const cShadowPowder = new THREE.Color(0xcbd5e1);
     const tmpCol = new THREE.Color();
+    const tmpN = new THREE.Vector3();
 
     for (let rz = 0; rz <= SEG_Z; rz++) {
       const localStepZ = -(rz / SEG_Z) * CHUNK_L;
@@ -845,81 +1459,143 @@ export class ProceduralWorld {
       const centerX = this.getPisteCenterX(absZ);
 
       for (let rx = 0; rx <= SEG_X; rx++) {
-        const wx = -CHUNK_W * 0.5 + (rx / SEG_X) * CHUNK_W + centerX;
+        // Concentrate resolution slightly toward the piste corridor via cubic easing
+        const u = (rx / SEG_X) * 2 - 1; // -1 .. +1
+        const easedU = 0.62 * u + 0.38 * u * u * u;
+        const wx = easedU * (CHUNK_W * 0.5) + centerX;
         const rawY = this.getRawHeight(wx, absZ);
         const idx = rz * cols + rx;
 
-        // Skirt lip on first/last row slightly overlapped by 0.05m to eliminate seam cracks
         posAttr.setXYZ(idx, wx, rawY - this.originY, localStepZ);
 
+        // Seam-free finite-difference normal directly from continuous heightfield
+        this.getRawSlopeNormal(wx, absZ, tmpN);
+        normAttr.setXYZ(idx, tmpN.x, tmpN.y, tmpN.z);
+
+        const pisteLat = wx - centerX;
+        const distFromPiste = Math.abs(pisteLat);
         const crev = this.getCrevasseDepthAt(wx, absZ);
-        const distFromPiste = Math.abs(wx - centerX);
+        let iceCrevMask = 0.0;
+
         if (crev > 1.5) {
-          tmpCol.copy(cCrevasse).lerp(new THREE.Color(0x082f49), Math.min(1, crev / 14));
-        } else if (distFromPiste < 16) {
-          const stripe = Math.sin(wx * 2.2) * 0.5 + 0.5;
-          tmpCol.copy(cGroomed).lerp(cCorduroy, stripe * 0.35);
-          if (valueNoise2D(wx * 0.06, absZ * 0.06) > 0.78) {
-            tmpCol.lerp(cIce, 0.55);
+          const depthT = Math.min(1, crev / 14);
+          tmpCol.copy(cCrevasse).lerp(cCrevDeep, depthT);
+          iceCrevMask = 0.85;
+        } else if (distFromPiste < 17.5) {
+          tmpCol.copy(cGroomed);
+          const iceNoise = valueNoise2D(wx * 0.06, absZ * 0.06);
+          const iceThresh = this.runConfig.weather === 'neve-firme' ? 0.6 : 0.78;
+          if (iceNoise > iceThresh) {
+            const it = Math.min(1, (iceNoise - iceThresh) / 0.16);
+            tmpCol.lerp(cIce, it * 0.62);
+            iceCrevMask = it;
           }
         } else {
-          tmpCol.copy(cPowder).lerp(new THREE.Color(0xcbd5e1), Math.min(0.45, distFromPiste * 0.005));
+          tmpCol.copy(cPowder).lerp(cShadowPowder, Math.min(0.28, (distFromPiste - 17.5) * 0.003));
         }
+
         colAttr.setXYZ(idx, tmpCol.r, tmpCol.g, tmpCol.b);
+        metaAttr.setXYZW(idx, pisteLat, absZ, wx, iceCrevMask);
       }
     }
 
     posAttr.needsUpdate = true;
+    normAttr.needsUpdate = true;
     colAttr.needsUpdate = true;
-    chunk.geometry.computeVertexNormals();
+    metaAttr.needsUpdate = true;
     chunk.geometry.computeBoundingSphere();
     chunk.mesh.position.set(0, 0, absZStart - this.originZ);
   }
 
-  private populateTreesForChunk(chunk: TerrainChunk, cz: number): void {
-    if (!this.treeInstanced) return;
+  private populateTreesAndRocksForChunk(chunk: TerrainChunk, cz: number): void {
     const absZStart = -cz * CHUNK_L;
     const densityMult = GRAPHICS_PRESETS[this.graphicsPreset].treeDensity;
     const biome = this.getBiomeAt(absZStart - CHUNK_L * 0.5);
     const isForest = biome.name.includes('Pine Forest');
-    const baseTrees = isForest ? 24 : 10;
-    const count = Math.max(2, Math.round(baseTrees * densityMult));
+    const isBearRidge = biome.name.includes('Bear Ridge');
 
-    const dummy = new THREE.Object3D();
-    for (let i = 0; i < count; i++) {
-      const slot = this.allocTreeSlot();
-      if (slot === -1) break;
+    // 1. 3-Part Pines
+    if (this.treeTrunkInstanced && this.treeFoliageInstanced && this.treeSnowInstanced) {
+      const baseTrees = isForest ? 32 : 14;
+      const count = Math.max(3, Math.round(baseTrees * densityMult));
+      const dummy = new THREE.Object3D();
 
-      const r1 = hash2(cz * 19 + i, 3.1);
-      const r2 = hash2(cz * 37 + i, 9.7);
-      const r3 = hash2(cz * 53 + i, 17.3);
+      for (let i = 0; i < count; i++) {
+        const slot = this.allocTreeSlot();
+        if (slot === -1) break;
 
-      const absZ = absZStart - r1 * CHUNK_L;
-      const cx = this.getPisteCenterX(absZ);
+        const r1 = hash2(cz * 19 + i, 3.1);
+        const r2 = hash2(cz * 37 + i, 9.7);
+        const r3 = hash2(cz * 53 + i, 17.3);
 
-      // Keep main groomed piste clear (trees outside +-18m, or occasional sparse tree at +-14m in forest)
-      const side = r2 < 0.5 ? -1 : 1;
-      const minOffset = isForest ? 15 : 22;
-      const wx = cx + side * (minOffset + r3 * 65);
+        const absZ = absZStart - r1 * CHUNK_L;
+        const cx = this.getPisteCenterX(absZ);
 
-      if (this.getCrevasseDepthAt(wx, absZ) > 0.5) {
-        this.treeSlotsUsed[slot] = false;
-        continue;
+        const side = r2 < 0.5 ? -1 : 1;
+        const minOffset = isForest ? 16.5 : 21.5;
+        const wx = cx + side * (minOffset + r3 * 68);
+
+        if (this.getCrevasseDepthAt(wx, absZ) > 0.5) {
+          this.treeSlotsUsed[slot] = false;
+          continue;
+        }
+
+        const rawY = this.getRawHeight(wx, absZ);
+        const scale = 0.72 + r3 * 0.72;
+        dummy.position.set(wx, rawY - this.originY - 0.35, absZ - this.originZ);
+        dummy.rotation.set(0, r2 * Math.PI * 2, 0);
+        dummy.scale.setScalar(scale);
+        dummy.updateMatrix();
+
+        this.treeWorldCoords[slot] = { x: wx, absZ };
+        this.treeMatrices[slot].copy(dummy.matrix);
+        this.treeTrunkInstanced.setMatrixAt(slot, dummy.matrix);
+        this.treeFoliageInstanced.setMatrixAt(slot, dummy.matrix);
+        this.treeSnowInstanced.setMatrixAt(slot, dummy.matrix);
+        chunk.treeIndices.push(slot);
       }
 
-      const rawY = this.getRawHeight(wx, absZ);
-      const scale = 0.78 + r3 * 0.65;
-      dummy.position.set(wx, rawY - this.originY, absZ - this.originZ);
-      dummy.rotation.set(0, r2 * Math.PI * 2, 0);
-      dummy.scale.setScalar(scale);
-      dummy.updateMatrix();
-
-      this.treeWorldCoords[slot] = { x: wx, absZ };
-      this.treeMatrices[slot].copy(dummy.matrix);
-      this.treeInstanced.setMatrixAt(slot, dummy.matrix);
-      chunk.treeIndices.push(slot);
+      this.treeTrunkInstanced.instanceMatrix.needsUpdate = true;
+      this.treeFoliageInstanced.instanceMatrix.needsUpdate = true;
+      this.treeSnowInstanced.instanceMatrix.needsUpdate = true;
     }
-    this.treeInstanced.instanceMatrix.needsUpdate = true;
+
+    // 2. Granite Rock Outcrops along canyon flanks
+    if (this.rockInstanced) {
+      const rockBase = isBearRidge ? 8 : 5;
+      const rockCount = Math.max(1, Math.round(rockBase * densityMult));
+      const dummy = new THREE.Object3D();
+
+      for (let i = 0; i < rockCount; i++) {
+        const slot = this.allocRockSlot();
+        if (slot === -1) break;
+
+        const r1 = hash2(cz * 71 + i, 5.3);
+        const r2 = hash2(cz * 83 + i, 11.9);
+        const r3 = hash2(cz * 97 + i, 23.1);
+
+        const absZ = absZStart - r1 * CHUNK_L;
+        const cx = this.getPisteCenterX(absZ);
+        const side = r2 < 0.5 ? -1 : 1;
+        const wx = cx + side * (25 + r3 * 85);
+
+        const rawY = this.getRawHeight(wx, absZ);
+        const sx = 1.2 + r3 * 2.8;
+        const sy = 0.8 + r1 * 1.9;
+        const sz = 1.1 + r2 * 2.4;
+
+        dummy.position.set(wx, rawY - this.originY - 0.72, absZ - this.originZ);
+        dummy.rotation.set(r1 * 0.4, r2 * Math.PI * 2, r3 * 0.4);
+        dummy.scale.set(sx, sy, sz);
+        dummy.updateMatrix();
+
+        this.rockWorldCoords[slot] = { x: wx, absZ };
+        this.rockMatrices[slot].copy(dummy.matrix);
+        this.rockInstanced.setMatrixAt(slot, dummy.matrix);
+        chunk.rockIndices.push(slot);
+      }
+      this.rockInstanced.instanceMatrix.needsUpdate = true;
+    }
   }
 
   private allocTreeSlot(): number {
@@ -933,34 +1609,67 @@ export class ProceduralWorld {
   }
 
   private releaseTreeSlots(indices: number[]): void {
-    if (!this.treeInstanced || indices.length === 0) return;
+    if (!this.treeTrunkInstanced || !this.treeFoliageInstanced || !this.treeSnowInstanced || indices.length === 0) {
+      return;
+    }
     const zero = new THREE.Matrix4().makeScale(0, 0, 0);
     for (const idx of indices) {
       this.treeSlotsUsed[idx] = false;
-      this.treeInstanced.setMatrixAt(idx, zero);
+      this.treeTrunkInstanced.setMatrixAt(idx, zero);
+      this.treeFoliageInstanced.setMatrixAt(idx, zero);
+      this.treeSnowInstanced.setMatrixAt(idx, zero);
     }
-    this.treeInstanced.instanceMatrix.needsUpdate = true;
+    this.treeTrunkInstanced.instanceMatrix.needsUpdate = true;
+    this.treeFoliageInstanced.instanceMatrix.needsUpdate = true;
+    this.treeSnowInstanced.instanceMatrix.needsUpdate = true;
+  }
+
+  private allocRockSlot(): number {
+    for (let i = 0; i < this.rockCapacity; i++) {
+      if (!this.rockSlotsUsed[i]) {
+        this.rockSlotsUsed[i] = true;
+        return i;
+      }
+    }
+    return -1;
+  }
+
+  private releaseRockSlots(indices: number[]): void {
+    if (!this.rockInstanced || indices.length === 0) return;
+    const zero = new THREE.Matrix4().makeScale(0, 0, 0);
+    for (const idx of indices) {
+      this.rockSlotsUsed[idx] = false;
+      this.rockInstanced.setMatrixAt(idx, zero);
+    }
+    this.rockInstanced.instanceMatrix.needsUpdate = true;
   }
 
   updateAnimatedWorld(dt: number, elapsedSec: number, playerX: number, playerLocalZ: number): void {
-    // Keep directional shadow camera centered near player
-    this.sunLight.position.set(playerX + 45, 70, playerLocalZ + 25);
-    this.sunLight.target.position.set(playerX, -5, playerLocalZ - 25);
+    // Keep directional shadow camera aligned with sunDir around player
+    this.sunLight.position.set(
+      playerX + this.sunDir.x * 95,
+      this.sunDir.y * 95 + 10,
+      playerLocalZ + this.sunDir.z * 95
+    );
+    this.sunLight.target.position.set(playerX, -6, playerLocalZ - 26);
     this.sunLight.target.updateMatrixWorld();
 
-    // Update chairlift gondolas
-    for (const g of this.chairliftGondolas) {
-      g.t = (g.t + dt * 0.032) % 1;
-      const absZ = THREE.MathUtils.lerp(g.absZStart, g.absZEnd, g.t);
-      const x = this.getPisteCenterX(absZ) + g.side;
-      const y = this.getRawHeight(x, absZ) + 8.5;
-      g.mesh.position.set(x, y - this.originY, absZ - this.originZ);
+    // Update suspended gondolas along continuous catenary cables
+    for (const g of this.gondolas) {
+      const track = this.liftTracks[g.trackIdx];
+      if (!track) continue;
+      const dir = g.side > 0 ? 1 : -1;
+      g.t = (g.t + dir * dt * 0.032 + 1) % 1;
+      const pt = this.sampleCablePoint(track, g.side, g.t);
+      g.mesh.position.set(pt.x, pt.rawY - this.originY, pt.absZ - this.originZ);
+      g.mesh.rotation.z = Math.sin(elapsedSec * 1.4 + g.t * 10) * 0.035;
     }
 
     // Update patrolling alpine bears
     const playerAbsZ = playerLocalZ + this.originZ;
     for (const b of this.bears) {
       const distZ = Math.abs(b.absZ - playerAbsZ);
+      b.mesh.visible = distZ < 240;
       if (distZ > 220) continue;
 
       b.currentX = b.baseX + Math.sin(elapsedSec * b.speed + b.phase) * b.patrolAmp;
@@ -970,7 +1679,6 @@ export class ProceduralWorld {
       const dir = Math.cos(elapsedSec * b.speed + b.phase);
       b.mesh.rotation.y = dir >= 0 ? Math.PI / 2 : -Math.PI / 2;
 
-      // Bear stands/alerts if player gets within 24m
       const distToPlayer = Math.hypot(b.currentX - playerX, b.absZ - playerAbsZ);
       if (distToPlayer < 24) {
         b.alerted = true;
@@ -1022,10 +1730,27 @@ export class ProceduralWorld {
       chunk.geometry.dispose();
     }
     this.terrainMat.dispose();
-    if (this.treeInstanced) {
-      this.treeInstanced.geometry.dispose();
-      (this.treeInstanced.material as THREE.Material).dispose();
+    this.floodPoolTex.dispose();
+    this.floodPoolMat.dispose();
+    this.floodLampMat.dispose();
+    this.chaletWindowTex.dispose();
+    this.chaletWindowMat.dispose();
+    this.chaletWoodMat.dispose();
+    this.chaletStoneMat.dispose();
+    this.chaletRoofMat.dispose();
+    this.sharedSteelMat.dispose();
+    this.sharedCableMat.dispose();
+    this.sharedOrangePadMat.dispose();
+    this.sharedBlueBaliseMat.dispose();
+    this.sharedRedBaliseMat.dispose();
+
+    for (const im of [this.treeTrunkInstanced, this.treeFoliageInstanced, this.treeSnowInstanced, this.rockInstanced]) {
+      if (im) {
+        im.geometry.dispose();
+        (im.material as THREE.Material).dispose();
+      }
     }
+
     this.scene.remove(this.worldRoot, this.hemiLight, this.ambientLight, this.sunLight, this.sunLight.target);
   }
 }

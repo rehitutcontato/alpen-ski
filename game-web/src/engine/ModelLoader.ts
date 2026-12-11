@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { EquipmentCategory } from '../types/game';
 
 export type KnownModelName =
   | 'ski-carve.glb'
@@ -19,12 +21,25 @@ const TARGET_DIMENSIONS: Record<KnownModelName, number> = {
   'splitboard.glb': 1.62,
   'hoverboard.glb': 1.72,
   'ski-pole.glb': 1.25,
-  'alpine-pine.glb': 7.5,
+  'alpine-pine.glb': 9.6,
   'slalom-gate.glb': 2.2,
   'training-cone.glb': 0.72,
   'alpine-bear.glb': 2.3,
-  'chairlift-tower.glb': 12.0,
+  'chairlift-tower.glb': 12.6,
 };
+
+export interface PineInstancingParts {
+  trunkGeo: THREE.BufferGeometry;
+  foliageGeo: THREE.BufferGeometry;
+  snowGeo: THREE.BufferGeometry;
+}
+
+export interface ChairliftParts {
+  pylonTemplate: THREE.Group;
+  gondolaTemplate: THREE.Group;
+  sheaveHeight: number;
+  cableHalfSpanX: number;
+}
 
 function normalizeGroup(group: THREE.Object3D, maxExtent: number, alignBottomY = true): THREE.Group {
   const wrapper = new THREE.Group();
@@ -32,9 +47,7 @@ function normalizeGroup(group: THREE.Object3D, maxExtent: number, alignBottomY =
 
   const box = new THREE.Box3().setFromObject(group);
   const size = new THREE.Vector3();
-  const center = new THREE.Vector3();
   box.getSize(size);
-  box.getCenter(center);
 
   const maxAxis = Math.max(size.x, size.y, size.z, 0.001);
   const scale = maxExtent / maxAxis;
@@ -58,91 +71,138 @@ function normalizeGroup(group: THREE.Object3D, maxExtent: number, alignBottomY =
   return wrapper;
 }
 
+function mergeSimpleParts(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
+  const cleaned = parts.map((g) => {
+    const nonIdx = g.index ? g.toNonIndexed() : g.clone();
+    if (!nonIdx.getAttribute('normal')) {
+      nonIdx.computeVertexNormals();
+    }
+    // Strip uv/extra attrs so mergeGeometries never fails on mismatched attributes
+    for (const key of Object.keys(nonIdx.attributes)) {
+      if (key !== 'position' && key !== 'normal') {
+        nonIdx.deleteAttribute(key);
+      }
+    }
+    return nonIdx;
+  });
+  const merged = mergeGeometries(cleaned, false);
+  for (const c of cleaned) c.dispose();
+  if (!merged) {
+    return new THREE.BoxGeometry(0.4, 0.4, 0.4);
+  }
+  merged.computeBoundingSphere();
+  return merged;
+}
+
 function createProceduralFallback(name: KnownModelName): THREE.Group {
   const g = new THREE.Group();
   const metalMat = new THREE.MeshStandardMaterial({
     color: 0xcbd5e1,
-    metalness: 0.78,
-    roughness: 0.25,
+    metalness: 0.85,
+    roughness: 0.22,
   });
   const darkMat = new THREE.MeshStandardMaterial({
     color: 0x0f172a,
-    metalness: 0.4,
-    roughness: 0.55,
+    metalness: 0.35,
+    roughness: 0.45,
+  });
+  const accentMat = new THREE.MeshStandardMaterial({
+    color: 0x38bdf8,
+    metalness: 0.35,
+    roughness: 0.28,
   });
 
   switch (name) {
     case 'ski-carve.glb': {
-      for (const side of [-0.14, 0.14]) {
-        const ski = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.025, 1.72), darkMat);
+      const names = ['left', 'right'] as const;
+      [-0.14, 0.14].forEach((side, idx) => {
+        const suffix = names[idx];
+        const ski = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.02, 1.72), darkMat);
+        ski.name = `ski_${suffix}_body`;
         ski.position.set(side, 0.015, 0);
-        const edge = new THREE.Mesh(new THREE.BoxGeometry(0.116, 0.012, 1.7), metalMat);
+        const edge = new THREE.Mesh(new THREE.BoxGeometry(0.106, 0.01, 1.7), metalMat);
+        edge.name = `edge_${suffix}`;
         edge.position.set(side, 0.01, 0);
-        const binding = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.055, 0.26), metalMat);
-        binding.position.set(side, 0.045, 0.04);
-        g.add(ski, edge, binding);
-      }
+        const accent = new THREE.Mesh(new THREE.BoxGeometry(0.028, 0.008, 1.15), accentMat.clone());
+        accent.name = `accent_${suffix}`;
+        accent.position.set(side, 0.026, 0);
+        const binding = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.05, 0.26), metalMat);
+        binding.name = `binding_${suffix}`;
+        binding.position.set(side, 0.04, 0.04);
+        g.add(ski, edge, accent, binding);
+      });
       break;
     }
     case 'snowboard.glb':
     case 'splitboard.glb': {
-      const board = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.026, 1.58), darkMat);
+      const board = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.024, 1.58), darkMat);
+      board.name = name === 'splitboard.glb' ? 'split_left' : 'board_deck';
       board.position.y = 0.015;
-      g.add(board);
-      if (name === 'splitboard.glb') {
-        const seam = new THREE.Mesh(new THREE.BoxGeometry(0.014, 0.03, 1.56), metalMat);
-        seam.position.y = 0.017;
-        g.add(seam);
-      }
-      for (const zOff of [-0.28, 0.28]) {
-        const bind = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.06, 0.18), metalMat);
-        bind.position.set(0, 0.045, zOff);
+      const edge = new THREE.Mesh(new THREE.BoxGeometry(0.29, 0.01, 1.56), metalMat);
+      edge.name = 'board_edge';
+      edge.position.y = 0.012;
+      const inlay = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.006, 1.05), accentMat.clone());
+      inlay.name = name === 'splitboard.glb' ? 'clips' : 'board_inlay';
+      inlay.position.y = 0.028;
+      g.add(board, edge, inlay);
+      for (const zOff of [-0.26, 0.26]) {
+        const bind = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.055, 0.16), metalMat);
+        bind.name = zOff < 0 ? 'binding_front' : 'binding_rear';
+        bind.position.set(0, 0.042, zOff);
         g.add(bind);
       }
       break;
     }
     case 'hoverboard.glb': {
-      const deck = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.04, 1.66), metalMat);
-      deck.position.y = 0.06;
+      const deck = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.036, 1.66), metalMat);
+      deck.name = 'aero_deck';
+      deck.position.y = 0.05;
       const glowMat = new THREE.MeshStandardMaterial({
         color: 0x38bdf8,
         emissive: 0x0ea5e9,
-        emissiveIntensity: 1.6,
+        emissiveIntensity: 1.8,
         roughness: 0.2,
       });
-      for (const zOff of [-0.52, 0.52]) {
-        const ring = new THREE.Mesh(new THREE.TorusGeometry(0.14, 0.02, 8, 20), glowMat);
+      for (const zOff of [-0.46, 0.46]) {
+        const ring = new THREE.Mesh(new THREE.TorusGeometry(0.11, 0.016, 8, 20), glowMat);
+        ring.name = 'lev_rings';
         ring.rotation.x = Math.PI / 2;
-        ring.position.set(0, 0.025, zOff);
+        ring.position.set(0, 0.022, zOff);
         g.add(ring);
       }
       g.add(deck);
       break;
     }
     case 'ski-pole.glb': {
-      const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.008, 1.2, 8), metalMat);
-      shaft.position.y = 0.6;
-      const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.018, 0.16, 8), darkMat);
-      grip.position.y = 1.14;
+      const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.008, 1.15, 8), metalMat);
+      shaft.name = 'shaft';
+      shaft.position.y = 0.58;
+      const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.018, 0.15, 8), darkMat);
+      grip.name = 'grip';
+      grip.position.y = 1.15;
       const basket = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.012, 12), darkMat);
+      basket.name = 'basket';
       basket.position.y = 0.08;
       g.add(shaft, grip, basket);
       break;
     }
     case 'alpine-pine.glb': {
       const trunk = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.18, 0.28, 1.6, 7),
+        new THREE.CylinderGeometry(0.18, 0.28, 1.8, 7),
         new THREE.MeshStandardMaterial({ color: 0x452719, roughness: 0.9 })
       );
-      trunk.position.y = 0.8;
+      trunk.name = 'trunk';
+      trunk.position.y = 0.9;
       g.add(trunk);
       const foliageMat = new THREE.MeshStandardMaterial({ color: 0x164234, roughness: 0.85 });
       const snowMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.7 });
       for (let i = 0; i < 3; i++) {
         const cone = new THREE.Mesh(new THREE.ConeGeometry(1.7 - i * 0.38, 2.5 - i * 0.35, 7), foliageMat);
-        cone.position.y = 2.1 + i * 1.45;
-        const snowCap = new THREE.Mesh(new THREE.ConeGeometry(1.2 - i * 0.25, 0.65, 7), snowMat);
-        snowCap.position.y = 2.85 + i * 1.45;
+        cone.name = 'foliage';
+        cone.position.y = 2.2 + i * 1.45;
+        const snowCap = new THREE.Mesh(new THREE.ConeGeometry(1.25 - i * 0.26, 0.65, 7), snowMat);
+        snowCap.name = 'snow_caps';
+        snowCap.position.y = 2.95 + i * 1.45;
         g.add(cone, snowCap);
       }
       break;
@@ -152,11 +212,13 @@ function createProceduralFallback(name: KnownModelName): THREE.Group {
         new THREE.CylinderGeometry(0.032, 0.032, 2.1, 10),
         new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.35 })
       );
+      pole.name = 'pole_main';
       pole.position.y = 1.05;
       const flag = new THREE.Mesh(
         new THREE.BoxGeometry(0.55, 0.42, 0.025),
         new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.5 })
       );
+      flag.name = 'flag_panel';
       flag.position.set(0.3, 1.75, 0);
       g.add(pole, flag);
       break;
@@ -196,10 +258,12 @@ function createProceduralFallback(name: KnownModelName): THREE.Group {
       break;
     }
     case 'chairlift-tower.glb': {
-      const pylon = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.42, 11.5, 8), metalMat);
-      pylon.position.y = 5.75;
-      const arm = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.32, 0.42), metalMat);
-      arm.position.y = 11.2;
+      const pylon = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.44, 12.2, 8), metalMat);
+      pylon.name = 'pylon_steel';
+      pylon.position.y = 6.1;
+      const arm = new THREE.Mesh(new THREE.BoxGeometry(6.6, 0.34, 0.42), metalMat);
+      arm.name = 'crossarm';
+      arm.position.y = 12.2;
       g.add(pylon, arm);
       break;
     }
@@ -207,9 +271,88 @@ function createProceduralFallback(name: KnownModelName): THREE.Group {
   return g;
 }
 
+export function getImmediatePineParts(): PineInstancingParts {
+  const scale = TARGET_DIMENSIONS['alpine-pine.glb'] / 4.32; // ~2.22x so trees match ~9.6m alpine pines
+
+  const trunkGeo = new THREE.ConeGeometry(0.28 * scale, 1.8 * scale, 7);
+  trunkGeo.translate(0, 0.9 * scale, 0);
+
+  const foliageGeos: THREE.BufferGeometry[] = [];
+  const snowGeos: THREE.BufferGeometry[] = [];
+  const tiers = [
+    { r0: 1.15, h: 1.25, z0: 0.95 },
+    { r0: 0.95, h: 1.15, z0: 1.80 },
+    { r0: 0.72, h: 1.05, z0: 2.60 },
+    { r0: 0.45, h: 0.95, z0: 3.35 },
+  ];
+  for (const t of tiers) {
+    const fg = new THREE.ConeGeometry(t.r0 * scale, t.h * scale, 9);
+    fg.translate(0, (t.z0 + t.h * 0.5) * scale, 0);
+    foliageGeos.push(fg);
+
+    const sg = new THREE.ConeGeometry(t.r0 * 0.92 * scale, t.h * 0.38 * scale, 9);
+    sg.translate(0, (t.z0 + t.h * 0.74) * scale, 0);
+    snowGeos.push(sg);
+  }
+
+  const foliageGeo = mergeSimpleParts(foliageGeos);
+  const snowGeo = mergeSimpleParts(snowGeos);
+  for (const g of foliageGeos) g.dispose();
+  for (const g of snowGeos) g.dispose();
+
+  return { trunkGeo, foliageGeo, snowGeo };
+}
+
+export function tintEquipmentInstance(
+  root: THREE.Object3D,
+  accentHex: string,
+  category: EquipmentCategory
+): void {
+  const accentColor = new THREE.Color(accentHex);
+
+  root.traverse((obj) => {
+    if (!(obj as THREE.Mesh).isMesh) return;
+    const mesh = obj as THREE.Mesh;
+    const n = mesh.name.toLowerCase();
+    const origMat = mesh.material as THREE.MeshStandardMaterial;
+    if (!origMat || !origMat.isMeshStandardMaterial) return;
+
+    const cloned = origMat.clone();
+
+    if (
+      n.includes('accent') ||
+      n.includes('inlay') ||
+      n.includes('clips') ||
+      n.includes('lev_rings')
+    ) {
+      cloned.color.copy(accentColor);
+      cloned.roughness = 0.24;
+      cloned.metalness = category === 'hover' ? 0.2 : 0.45;
+      cloned.envMapIntensity = 1.25;
+      if (category === 'hover') {
+        cloned.emissive.copy(accentColor);
+        cloned.emissiveIntensity = 2.2;
+      }
+    } else if (n.includes('edge') || n.includes('binding') || n.includes('aero_deck')) {
+      cloned.metalness = Math.max(cloned.metalness, 0.88);
+      cloned.roughness = Math.min(cloned.roughness, 0.22);
+      cloned.envMapIntensity = 1.35;
+    } else {
+      cloned.envMapIntensity = 1.15;
+    }
+
+    mesh.material = cloned;
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+  });
+}
+
 export class ModelLoader {
   private loader = new GLTFLoader();
-  private cache = new Map<KnownModelName, Promise<THREE.Group>>();
+  private rawCache = new Map<KnownModelName, Promise<THREE.Group | null>>();
+  private normalizedCache = new Map<KnownModelName, Promise<THREE.Group>>();
+  private pinePartsCache: Promise<PineInstancingParts> | null = null;
+  private chairliftPartsCache: Promise<ChairliftParts> | null = null;
 
   preloadAll(): void {
     const names = Object.keys(TARGET_DIMENSIONS) as KnownModelName[];
@@ -218,11 +361,27 @@ export class ModelLoader {
     }
   }
 
-  private loadTemplate(name: KnownModelName): Promise<THREE.Group> {
-    const existing = this.cache.get(name);
+  private loadRawGltf(name: KnownModelName): Promise<THREE.Group | null> {
+    const existing = this.rawCache.get(name);
     if (existing) return existing;
 
     const url = `./models/${name}`;
+    const p = new Promise<THREE.Group | null>((resolve) => {
+      this.loader.load(
+        url,
+        (gltf) => resolve(gltf.scene),
+        undefined,
+        () => resolve(null)
+      );
+    });
+    this.rawCache.set(name, p);
+    return p;
+  }
+
+  private loadTemplate(name: KnownModelName): Promise<THREE.Group> {
+    const existing = this.normalizedCache.get(name);
+    if (existing) return existing;
+
     const targetDim = TARGET_DIMENSIONS[name];
     const alignBottom =
       name !== 'ski-carve.glb' &&
@@ -230,25 +389,18 @@ export class ModelLoader {
       name !== 'splitboard.glb' &&
       name !== 'hoverboard.glb';
 
-    const p = new Promise<THREE.Group>((resolve) => {
-      this.loader.load(
-        url,
-        (gltf) => {
-          try {
-            const normalized = normalizeGroup(gltf.scene, targetDim, alignBottom);
-            resolve(normalized);
-          } catch {
-            resolve(normalizeGroup(createProceduralFallback(name), targetDim, alignBottom));
-          }
-        },
-        undefined,
-        () => {
-          resolve(normalizeGroup(createProceduralFallback(name), targetDim, alignBottom));
-        }
-      );
+    const p = this.loadRawGltf(name).then((raw) => {
+      if (!raw) {
+        return normalizeGroup(createProceduralFallback(name), targetDim, alignBottom);
+      }
+      try {
+        return normalizeGroup(raw.clone(true), targetDim, alignBottom);
+      } catch {
+        return normalizeGroup(createProceduralFallback(name), targetDim, alignBottom);
+      }
     });
 
-    this.cache.set(name, p);
+    this.normalizedCache.set(name, p);
     return p;
   }
 
@@ -264,6 +416,226 @@ export class ModelLoader {
       name !== 'splitboard.glb' &&
       name !== 'hoverboard.glb';
     return normalizeGroup(createProceduralFallback(name), TARGET_DIMENSIONS[name], alignBottom);
+  }
+
+  getPineInstancingParts(): Promise<PineInstancingParts> {
+    if (this.pinePartsCache) return this.pinePartsCache;
+
+    this.pinePartsCache = this.loadTemplate('alpine-pine.glb').then((pine) => {
+      pine.updateMatrixWorld(true);
+      const invRoot = new THREE.Matrix4().copy(pine.matrixWorld).invert();
+
+      const trunkGeos: THREE.BufferGeometry[] = [];
+      const foliageGeos: THREE.BufferGeometry[] = [];
+      const snowGeos: THREE.BufferGeometry[] = [];
+
+      pine.traverse((obj) => {
+        if (!(obj as THREE.Mesh).isMesh) return;
+        const mesh = obj as THREE.Mesh;
+        const relMat = new THREE.Matrix4().multiplyMatrices(invRoot, mesh.matrixWorld);
+        const geo = mesh.geometry.clone();
+        geo.applyMatrix4(relMat);
+        if (!geo.getAttribute('normal')) {
+          geo.computeVertexNormals();
+        }
+
+        const n = mesh.name.toLowerCase();
+        if (n.includes('trunk') || n.includes('bark')) {
+          trunkGeos.push(geo);
+        } else if (n.includes('snow')) {
+          snowGeos.push(geo);
+        } else {
+          foliageGeos.push(geo);
+        }
+      });
+
+      if (trunkGeos.length === 0 || foliageGeos.length === 0 || snowGeos.length === 0) {
+        for (const g of [...trunkGeos, ...foliageGeos, ...snowGeos]) g.dispose();
+        return getImmediatePineParts();
+      }
+
+      const result: PineInstancingParts = {
+        trunkGeo: mergeSimpleParts(trunkGeos),
+        foliageGeo: mergeSimpleParts(foliageGeos),
+        snowGeo: mergeSimpleParts(snowGeos),
+      };
+      for (const g of [...trunkGeos, ...foliageGeos, ...snowGeos]) g.dispose();
+      return result;
+    });
+
+    return this.pinePartsCache;
+  }
+
+  getChairliftParts(): Promise<ChairliftParts> {
+    if (this.chairliftPartsCache) return this.chairliftPartsCache;
+
+    this.chairliftPartsCache = this.loadRawGltf('chairlift-tower.glb').then((raw) => {
+      const targetHeight = TARGET_DIMENSIONS['chairlift-tower.glb'];
+      if (!raw) {
+        return this.createFallbackChairliftParts(targetHeight);
+      }
+
+      const root = raw.clone(true);
+      root.updateMatrixWorld(true);
+
+      const pylonMeshes: THREE.Mesh[] = [];
+      const gondolaMeshes: THREE.Mesh[] = [];
+      const cableMeshes: THREE.Mesh[] = [];
+
+      root.traverse((obj) => {
+        if (!(obj as THREE.Mesh).isMesh) return;
+        const m = obj as THREE.Mesh;
+        const n = m.name.toLowerCase();
+        if (n.includes('cable')) {
+          cableMeshes.push(m);
+        } else if (n.includes('gondola')) {
+          gondolaMeshes.push(m);
+        } else {
+          pylonMeshes.push(m);
+        }
+      });
+
+      if (pylonMeshes.length === 0 || gondolaMeshes.length === 0) {
+        return this.createFallbackChairliftParts(targetHeight);
+      }
+
+      // Compute raw bounds of pylon meshes only (plinth + pylon_steel)
+      const pylonGroup = new THREE.Group();
+      const pylonRawBox = new THREE.Box3();
+      for (const m of pylonMeshes) {
+        const bakedGeo = m.geometry.clone();
+        bakedGeo.applyMatrix4(m.matrixWorld);
+        const copyMesh = new THREE.Mesh(bakedGeo, (m.material as THREE.Material).clone());
+        copyMesh.name = m.name;
+        copyMesh.castShadow = true;
+        copyMesh.receiveShadow = true;
+        pylonGroup.add(copyMesh);
+        pylonRawBox.expandByObject(copyMesh);
+      }
+
+      const rawHeight = Math.max(0.1, pylonRawBox.max.y - pylonRawBox.min.y);
+      const scale = targetHeight / rawHeight;
+
+      const pylonCenter = new THREE.Vector3();
+      pylonRawBox.getCenter(pylonCenter);
+
+      // Normalize pylonGroup so plinth base sits at y=0 and mast is centered at x=0, z=0
+      const pylonTemplate = new THREE.Group();
+      pylonGroup.scale.setScalar(scale);
+      pylonGroup.position.set(
+        -pylonCenter.x * scale,
+        -pylonRawBox.min.y * scale,
+        -pylonCenter.z * scale
+      );
+      pylonTemplate.add(pylonGroup);
+
+      // Measure cable attachment X & sheave height from raw cable meshes or pylon top
+      let sheaveHeight = targetHeight * 0.99;
+      let cableHalfSpanX = 2.45 * scale;
+      if (cableMeshes.length > 0) {
+        const cableBox = new THREE.Box3();
+        for (const cm of cableMeshes) {
+          const g = cm.geometry.clone();
+          g.applyMatrix4(cm.matrixWorld);
+          g.computeBoundingBox();
+          if (g.boundingBox) cableBox.union(g.boundingBox);
+          g.dispose();
+        }
+        if (!cableBox.isEmpty()) {
+          const cableCenterY = (cableBox.min.y + cableBox.max.y) * 0.5;
+          sheaveHeight = (cableCenterY - pylonRawBox.min.y) * scale;
+          cableHalfSpanX = Math.max(2.0, ((cableBox.max.x - cableBox.min.x) * 0.5 - 0.03) * scale);
+        }
+      }
+
+      // Extract & re-pivot gondola meshes so top hanger clamp sits cleanly at (0, 0, 0)
+      const gondolaInner = new THREE.Group();
+      const gondolaRawBox = new THREE.Box3();
+      for (const gm of gondolaMeshes) {
+        const bakedGeo = gm.geometry.clone();
+        bakedGeo.applyMatrix4(gm.matrixWorld);
+        let mat = (gm.material as THREE.Material).clone() as THREE.MeshStandardMaterial;
+        if (gm.name.toLowerCase().includes('glass')) {
+          mat = new THREE.MeshPhysicalMaterial({
+            color: 0x162b42,
+            metalness: 0.12,
+            roughness: 0.08,
+            clearcoat: 1.0,
+            clearcoatRoughness: 0.05,
+            transparent: true,
+            opacity: 0.54,
+            envMapIntensity: 1.5,
+          });
+        } else {
+          mat.envMapIntensity = 1.25;
+        }
+        const copyMesh = new THREE.Mesh(bakedGeo, mat);
+        copyMesh.name = gm.name;
+        copyMesh.castShadow = true;
+        copyMesh.receiveShadow = true;
+        gondolaInner.add(copyMesh);
+        gondolaRawBox.expandByObject(copyMesh);
+      }
+
+      // Center gondola on its cabin glass/body X & Z, and align top of hanger (max.y) to y = 0
+      const glassMesh = gondolaInner.children.find((c) => c.name.toLowerCase().includes('glass'));
+      const cabinBox = glassMesh ? new THREE.Box3().setFromObject(glassMesh) : gondolaRawBox;
+      const cabinCenter = new THREE.Vector3();
+      cabinBox.getCenter(cabinCenter);
+
+      const gondolaTemplate = new THREE.Group();
+      gondolaInner.scale.setScalar(scale);
+      gondolaInner.position.set(
+        -cabinCenter.x * scale,
+        -gondolaRawBox.max.y * scale,
+        -cabinCenter.z * scale
+      );
+      gondolaTemplate.add(gondolaInner);
+
+      return {
+        pylonTemplate,
+        gondolaTemplate,
+        sheaveHeight,
+        cableHalfSpanX,
+      };
+    });
+
+    return this.chairliftPartsCache;
+  }
+
+  private createFallbackChairliftParts(targetHeight: number): ChairliftParts {
+    const steelMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.85, roughness: 0.3 });
+    const glassMat = new THREE.MeshPhysicalMaterial({
+      color: 0x1e3a5f,
+      metalness: 0.15,
+      roughness: 0.08,
+      clearcoat: 1.0,
+      transparent: true,
+      opacity: 0.52,
+    });
+
+    const pylonTemplate = new THREE.Group();
+    const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.45, targetHeight, 10), steelMat);
+    mast.position.y = targetHeight * 0.5;
+    const arm = new THREE.Mesh(new THREE.BoxGeometry(6.8, 0.36, 0.42), steelMat);
+    arm.position.y = targetHeight - 0.3;
+    pylonTemplate.add(mast, arm);
+
+    const gondolaTemplate = new THREE.Group();
+    const hanger = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 2.8, 8), steelMat);
+    hanger.position.y = -1.4;
+    const cabin = new THREE.Mesh(new THREE.BoxGeometry(2.0, 1.9, 2.3), steelMat);
+    cabin.position.y = -3.7;
+    const glass = new THREE.Mesh(new THREE.BoxGeometry(2.06, 1.1, 1.9), glassMat);
+    glass.position.y = -3.55;
+    gondolaTemplate.add(hanger, cabin, glass);
+
+    return {
+      pylonTemplate,
+      gondolaTemplate,
+      sheaveHeight: targetHeight - 0.15,
+      cableHalfSpanX: 3.3,
+    };
   }
 }
 

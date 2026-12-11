@@ -1,0 +1,39 @@
+{
+  "name": "alpen-desktop",
+  "productName": "ALPEN",
+  "version": "1.0.0",
+  "description": "ALPEN — Parvus Originals First-Person Alpine Skiing Desktop Client",
+  "main": "main.cjs",
+  "scripts": {
+    "start": "electron .",
+    "build": "electron-builder --win portable --x64",
+    "build:dir": "electron-builder --win dir --x64"
+  },
+  "devDependencies": {
+    "electron": "^35.1.5",
+    "electron-builder": "^26.0.12"
+  },
+  "build": {
+    "appId": "com.parvus.alpen",
+    "productName": "ALPEN",
+    "asar": true,
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "main.cjs",
+      "preload.cjs",
+      "renderer/**/*",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        "portable"
+      ],
+      "signAndEditExecutable": false
+    },
+    "portable": {
+      "artifactName": "ALPEN-Windows-Portable.exe"
+    }
+  }
+}

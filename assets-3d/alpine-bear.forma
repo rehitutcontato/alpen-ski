@@ -1,0 +1,34 @@
+# ALPEN - Stylized Watertight Alpine Grizzly Bear (Body, Head, Snout, Ears, 4 Legs)
+# Standing on all fours, nose facing +Y, z0=0
+_torso = sphere(0.46) | scale(0.88, 1.48, 0.86) | move(0, 0.0, 0.68)
+_shoulder = sphere(0.38) | scale(0.92, 0.95, 0.95) | move(0, 0.38, 0.78)
+_neck = cyl(0.24, 0.34, segs=16) | rot(55, 0, 0) | move(0, 0.68, 0.86)
+_head = sphere(0.28) | scale(0.95, 1.05, 0.92) | move(0, 0.92, 0.98)
+
+# 4 stout legs with rounded paws resting at z=0
+_leg_fl = cyl(0.13, 0.54, segs=14, z0=0.02) | move(-0.24, 0.42, 0) | add(sphere(0.14), at=(-0.24, 0.44, 0.07))
+_leg_fr = cyl(0.13, 0.54, segs=14, z0=0.02) | move(0.24, 0.42, 0) | add(sphere(0.14), at=(0.24, 0.44, 0.07))
+_leg_bl = cyl(0.14, 0.54, segs=14, z0=0.02) | move(-0.24, -0.44, 0) | add(sphere(0.15), at=(-0.24, -0.42, 0.07))
+_leg_br = cyl(0.14, 0.54, segs=14, z0=0.02) | move(0.24, -0.44, 0) | add(sphere(0.15), at=(0.24, -0.42, 0.07))
+
+_ear_l = sphere(0.095) | scale(0.9, 0.6, 1.0) | move(-0.20, 0.86, 1.22)
+_ear_r = sphere(0.095) | scale(0.9, 0.6, 1.0) | move(0.20, 0.86, 1.22)
+_tail = sphere(0.10) | move(0, -0.70, 0.66)
+
+bear_fur = _torso
+  | add(_shoulder)
+  | add(_neck)
+  | add(_head)
+  | add(_leg_fl) | add(_leg_fr) | add(_leg_bl) | add(_leg_br)
+  | add(_ear_l) | add(_ear_r) | add(_tail)
+  | mat("grizzly_fur", color=(0.24, 0.15, 0.10), metallic=0.0, roughness=0.88)
+
+# Lighter grizzly snout
+snout = cone(0.14, 0.08, 0.24, segs=14) | rot(-82, 0, 0) | move(0, 1.12, 0.93)
+  | mat("grizzly_muzzle", color=(0.44, 0.31, 0.21), metallic=0.0, roughness=0.82)
+
+# Obsidian nose & eyes
+nose_eyes = sphere(0.052, at=(0, 1.32, 0.94))
+  | add(sphere(0.030), at=(-0.11, 1.15, 1.04))
+  | add(sphere(0.030), at=(0.11, 1.15, 1.04))
+  | mat("obsidian_eye", color=(0.04, 0.04, 0.05), metallic=0.2, roughness=0.2)

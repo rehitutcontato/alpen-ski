@@ -1,0 +1,359 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { ArmoryDrawer } from './components/ArmoryDrawer';
+import { GameHUD } from './components/GameHUD';
+import { MobileTouchControls, PortraitRotateGuard } from './components/MobileTouchControls';
+import { ModeSelectHub } from './components/ModeSelectHub';
+import { SettingsModal } from './components/SettingsModal';
+import { SpotifyDock } from './components/SpotifyDock';
+import { TopCommandBar } from './components/TopCommandBar';
+import { TutorialModal } from './components/TutorialModal';
+import { getApparelById, getEquipmentById } from './data/catalog';
+import { AlpenEngine } from './engine/AlpenEngine';
+import { AudioEngine } from './engine/AudioEngine';
+import {
+  applyHonorAward,
+  clearSession,
+  loadSession,
+  saveSession,
+} from './state/sessionStore';
+import {
+  AudioSettings,
+  GraphicsSettings,
+  InputState,
+  RunConfig,
+  SessionState,
+  TelemetrySnapshot,
+  TimeOfDay,
+  WeatherType,
+} from './types/game';
+
+const INITIAL_TELEMETRY: TelemetrySnapshot = {
+  speedKmh: 0,
+  altitudeM: 3842,
+  slopeDeg: 18,
+  leanDeg: 0,
+  gForce: 1.0,
+  distanceM: 0,
+  elapsedSec: 0,
+  airborne: false,
+  airtimeSec: 0,
+  airSpinDeg: 0,
+  currentGrab: 'none',
+  lastTrickLabel: '',
+  comboScore: 0,
+  totalScore: 0,
+  honorEarnedRun: 0,
+  biomeName: 'Resort Piste',
+  surfaceName: 'Pista Compactada',
+  cameraMode: 'pov',
+  fps: 60,
+  missionProgress: 0,
+  missionTarget: 0,
+  missionLabel: '',
+  missionComplete: false,
+  crevasseWarning: false,
+  bearWarning: false,
+  hazardBanner: null,
+  crashed: false,
+  crashReason: null,
+  runFinished: false,
+  finishSummary: null,
+  liveRankings: [],
+  peerCount: 0,
+};
+
+export const App: React.FC = () => {
+  const [session, setSession] = useState<SessionState>(() => loadSession());
+  const [tutorialOpen, setTutorialOpen] = useState<boolean>(() => !loadSession().tutorialSeen);
+  const [armoryOpen, setArmoryOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [spotifyOpen, setSpotifyOpen] = useState(false);
+
+  const [activeRun, setActiveRun] = useState<RunConfig | null>(null);
+  const [paused, setPaused] = useState(false);
+  const [telemetry, setTelemetry] = useState<TelemetrySnapshot>(INITIAL_TELEMETRY);
+  const [newlyUnlocked, setNewlyUnlocked] = useState<string[]>([]);
+  const [isTouchDevice, setIsTouchDevice] = useState(false);
+
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const engineRef = useRef<AlpenEngine | null>(null);
+  const audioEngineRef = useRef<AudioEngine | null>(null);
+  const sessionRef = useRef(session);
+  sessionRef.current = session;
+
+  useEffect(() => {
+    const checkTouch = () =>
+      window.matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 0;
+    setIsTouchDevice(checkTouch());
+  }, []);
+
+  // Cleanup audio engine on unmount
+  useEffect(() => {
+    return () => {
+      audioEngineRef.current?.dispose();
+    };
+  }, []);
+
+  const ensureAudio = useCallback(() => {
+    if (!audioEngineRef.current) {
+      audioEngineRef.current = new AudioEngine();
+    }
+    return audioEngineRef.current;
+  }, []);
+
+  const updateAndSave = useCallback((updater: (prev: SessionState) => SessionState) => {
+    setSession((prev) => {
+      const next = updater(prev);
+      saveSession(next);
+      return next;
+    });
+  }, []);
+
+  const handleCloseTutorial = () => {
+    setTutorialOpen(false);
+    if (!session.tutorialSeen) {
+      updateAndSave((prev) => ({ ...prev, tutorialSeen: true }));
+    }
+  };
+
+  const handleToggleMute = useCallback(() => {
+    updateAndSave((prev) => {
+      const nextAudio: AudioSettings = { ...prev.audio, muted: !prev.audio.muted };
+      audioEngineRef.current?.applySettings(nextAudio);
+      return { ...prev, audio: nextAudio };
+    });
+  }, [updateAndSave]);
+
+  const handleUpdateGraphics = (g: GraphicsSettings) => {
+    updateAndSave((prev) => ({ ...prev, graphics: g }));
+    engineRef.current?.applyGraphics(g);
+  };
+
+  const handleUpdateAudio = (a: AudioSettings) => {
+    updateAndSave((prev) => ({ ...prev, audio: a }));
+    audioEngineRef.current?.applySettings(a);
+  };
+
+  const handleResetSession = () => {
+    engineRef.current?.dispose();
+    engineRef.current = null;
+    setActiveRun(null);
+    setPaused(false);
+    const fresh = clearSession();
+    setSession(fresh);
+    setTutorialOpen(true);
+    setSettingsOpen(false);
+    setArmoryOpen(false);
+  };
+
+  const handleEquipEquipment = (id: string) => {
+    updateAndSave((prev) => ({ ...prev, equippedEquipmentId: id }));
+    engineRef.current?.setGear(
+      getEquipmentById(id),
+      getApparelById(sessionRef.current.equippedApparelId)
+    );
+  };
+
+  const handleEquipApparel = (id: string) => {
+    updateAndSave((prev) => ({ ...prev, equippedApparelId: id }));
+    engineRef.current?.setGear(
+      getEquipmentById(sessionRef.current.equippedEquipmentId),
+      getApparelById(id)
+    );
+  };
+
+  const handleStartRun = (cfg: RunConfig) => {
+    const audio = ensureAudio();
+    void audio.unlockAndStart(sessionRef.current.audio);
+    setNewlyUnlocked([]);
+    setPaused(false);
+    setTelemetry(INITIAL_TELEMETRY);
+    setActiveRun(cfg);
+  };
+
+  // Mount / Dispose Three.js AlpenEngine when activeRun changes
+  useEffect(() => {
+    if (!activeRun || !stageRef.current) return;
+
+    const audio = ensureAudio();
+    const cur = sessionRef.current;
+    const engine = new AlpenEngine({
+      container: stageRef.current,
+      runConfig: activeRun,
+      equipment: getEquipmentById(cur.equippedEquipmentId),
+      apparel: getApparelById(cur.equippedApparelId),
+      playerName: cur.playerName || 'Piloto Alpino',
+      graphics: cur.graphics,
+      audioSettings: cur.audio,
+      audioEngine: audio,
+      callbacks: {
+        onTelemetry: (snap) => setTelemetry(snap),
+        onPauseToggle: () => {
+          setPaused((prev) => {
+            const next = !prev;
+            engine.setPaused(next);
+            return next;
+          });
+        },
+        onMuteToggle: handleToggleMute,
+        onRunComplete: (res) => {
+          const s = sessionRef.current;
+          const eq = getEquipmentById(s.equippedEquipmentId);
+          const lbEntry =
+            activeRun.mode === 'competition' && activeRun.subEvent && !res.crashed
+              ? {
+                  id: `run-${Date.now()}`,
+                  name: s.playerName || 'Piloto Alpino',
+                  event: activeRun.subEvent,
+                  score: res.score,
+                  timeSec: activeRun.subEvent === 'slalom-time' ? res.elapsedSec : null,
+                  equipmentName: eq.name,
+                  isAI: false,
+                  timestamp: Date.now(),
+                }
+              : undefined;
+
+          const completedMission =
+            activeRun.mode === 'academy' && activeRun.missionId && res.missionComplete
+              ? { id: activeRun.missionId, timeSec: res.elapsedSec }
+              : undefined;
+
+          const { next, newlyUnlocked: unlockedNames } = applyHonorAward(
+            s,
+            res.honorEarned,
+            completedMission,
+            lbEntry
+          );
+          setSession(next);
+          if (unlockedNames.length > 0) {
+            setNewlyUnlocked(unlockedNames);
+          }
+        },
+      },
+    });
+
+    engineRef.current = engine;
+
+    return () => {
+      engine.dispose();
+      engineRef.current = null;
+    };
+  }, [activeRun, ensureAudio, handleToggleMute]);
+
+  const handleTogglePause = () => {
+    setPaused((prev) => {
+      const next = !prev;
+      engineRef.current?.setPaused(next);
+      return next;
+    });
+  };
+
+  const handleRestartRun = () => {
+    setNewlyUnlocked([]);
+    setPaused(false);
+    engineRef.current?.restartRun();
+  };
+
+  const handleExitToHub = () => {
+    engineRef.current?.dispose();
+    engineRef.current = null;
+    setActiveRun(null);
+    setPaused(false);
+  };
+
+  const handleTouchInput = (partial: Partial<InputState>) => {
+    engineRef.current?.setTouchInput(partial);
+  };
+
+  const handleToggleCamera = () => {
+    engineRef.current?.toggleCameraMode();
+  };
+
+  const showTouchControls = Boolean(activeRun) && (isTouchDevice || session.graphics.previewTouchUI);
+
+  return (
+    <div className="app-shell">
+      <PortraitRotateGuard />
+
+      {!activeRun && (
+        <>
+          <TopCommandBar
+            session={session}
+            inRun={false}
+            spotifyOpen={spotifyOpen}
+            onOpenTutorial={() => setTutorialOpen(true)}
+            onOpenArmory={() => setArmoryOpen(true)}
+            onOpenSettings={() => setSettingsOpen(true)}
+            onToggleSpotify={() => setSpotifyOpen((v) => !v)}
+            onToggleMute={handleToggleMute}
+            onResetSession={handleResetSession}
+          />
+          <ModeSelectHub
+            session={session}
+            onUpdatePlayerName={(name) =>
+              updateAndSave((prev) => ({ ...prev, playerName: name }))
+            }
+            onUpdateEnvPrefs={(time: TimeOfDay, weather: WeatherType) =>
+              updateAndSave((prev) => ({
+                ...prev,
+                preferredTime: time,
+                preferredWeather: weather,
+              }))
+            }
+            onStartRun={handleStartRun}
+            onOpenArmory={() => setArmoryOpen(true)}
+          />
+        </>
+      )}
+
+      {activeRun && (
+        <>
+          <div ref={stageRef} className="canvas-stage" />
+          <GameHUD
+            telemetry={telemetry}
+            runConfig={activeRun}
+            paused={paused}
+            showFps={session.graphics.showFps}
+            muted={session.audio.muted}
+            newlyUnlocked={newlyUnlocked}
+            onTogglePause={handleTogglePause}
+            onToggleCamera={handleToggleCamera}
+            onToggleMute={handleToggleMute}
+            onRestart={handleRestartRun}
+            onExitToHub={handleExitToHub}
+          />
+          <MobileTouchControls
+            visible={showTouchControls && !paused && !telemetry.crashed && !telemetry.runFinished}
+            airborne={telemetry.airborne}
+            onInput={handleTouchInput}
+            onToggleCamera={handleToggleCamera}
+          />
+        </>
+      )}
+
+      <TutorialModal open={tutorialOpen} onClose={handleCloseTutorial} />
+
+      <ArmoryDrawer
+        open={armoryOpen}
+        session={session}
+        onClose={() => setArmoryOpen(false)}
+        onEquipEquipment={handleEquipEquipment}
+        onEquipApparel={handleEquipApparel}
+      />
+
+      <SettingsModal
+        open={settingsOpen}
+        graphics={session.graphics}
+        audio={session.audio}
+        onClose={() => setSettingsOpen(false)}
+        onUpdateGraphics={handleUpdateGraphics}
+        onUpdateAudio={handleUpdateAudio}
+        onResetSession={handleResetSession}
+      />
+
+      <SpotifyDock open={spotifyOpen} onClose={() => setSpotifyOpen(false)} />
+    </div>
+  );
+};
+
+export default App;

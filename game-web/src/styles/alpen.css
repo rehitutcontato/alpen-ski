@@ -1,0 +1,314 @@
+:root {
+  --bg-obsidian: #07090d;
+  --bg-panel: rgba(14, 18, 26, 0.84);
+  --bg-panel-solid: #0f141d;
+  --alum-grad: linear-gradient(155deg, rgba(226, 232, 240, 0.14) 0%, rgba(148, 163, 184, 0.04) 48%, rgba(15, 23, 42, 0.22) 100%);
+  --alum-pill: linear-gradient(180deg, rgba(255, 255, 255, 0.14) 0%, rgba(148, 163, 184, 0.06) 100%);
+  --border-hairline: rgba(226, 232, 240, 0.15);
+  --border-highlight: rgba(255, 255, 255, 0.3);
+  --text-primary: #f8fafc;
+  --text-secondary: #94a3b8;
+  --text-muted: #64748b;
+  --accent-glacier: #38bdf8;
+  --accent-amber: #f59e0b;
+  --accent-crimson: #ef4444;
+  --accent-emerald: #10b981;
+  --font-display: 'Space Grotesk', system-ui, -apple-system, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+}
+
+* {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  padding: 0;
+  width: 100dvw;
+  height: 100dvh;
+  overflow: hidden;
+  background-color: var(--bg-obsidian);
+  color: var(--text-primary);
+  font-family: var(--font-display);
+  user-select: none;
+}
+
+.mono {
+  font-family: var(--font-mono);
+}
+
+/* Luxury Brushed Aluminum Surface */
+.alpen-panel {
+  background: var(--alum-grad), var(--bg-panel);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border: 1px solid var(--border-hairline);
+  box-shadow:
+    inset 0 1px 0 var(--border-highlight),
+    0 20px 50px rgba(0, 0, 0, 0.55);
+  border-radius: 14px;
+}
+
+.alpen-card {
+  background: linear-gradient(160deg, rgba(255, 255, 255, 0.08) 0%, rgba(15, 23, 42, 0.55) 100%);
+  border: 1px solid var(--border-hairline);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18);
+  border-radius: 12px;
+  transition: border-color 0.18s ease, transform 0.18s ease, background 0.18s ease;
+}
+
+.alpen-card:hover {
+  border-color: rgba(56, 189, 248, 0.45);
+}
+
+.alpen-card.active {
+  border-color: var(--accent-glacier);
+  background: linear-gradient(160deg, rgba(56, 189, 248, 0.16) 0%, rgba(15, 23, 42, 0.72) 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(125, 211, 252, 0.4),
+    0 0 24px rgba(56, 189, 248, 0.16);
+}
+
+.alpen-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 9px 15px;
+  border-radius: 10px;
+  border: 1px solid var(--border-hairline);
+  background: var(--alum-pill);
+  color: var(--text-primary);
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 0.85rem;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  transition: all 0.16s ease;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2);
+}
+
+.alpen-btn:hover:not(:disabled) {
+  border-color: rgba(255, 255, 255, 0.38);
+  transform: translateY(-1px);
+}
+
+.alpen-btn:active:not(:disabled) {
+  transform: translateY(0);
+}
+
+.alpen-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.alpen-btn-primary {
+  background: linear-gradient(135deg, #38bdf8 0%, #0284c7 100%);
+  border-color: rgba(186, 230, 253, 0.65);
+  color: #030712;
+  font-weight: 700;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.55),
+    0 8px 24px rgba(14, 165, 233, 0.35);
+}
+
+.alpen-btn-primary:hover:not(:disabled) {
+  filter: brightness(1.08);
+  border-color: #ffffff;
+}
+
+.alpen-btn-danger {
+  background: linear-gradient(135deg, rgba(239, 68, 68, 0.28) 0%, rgba(127, 29, 29, 0.48) 100%);
+  border-color: rgba(248, 113, 113, 0.45);
+  color: #fecaca;
+}
+
+.alpen-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border-hairline);
+  background: rgba(15, 23, 42, 0.72);
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  letter-spacing: 0.04em;
+  color: var(--text-secondary);
+}
+
+.alpen-input {
+  width: 100%;
+  padding: 9px 12px;
+  border-radius: 9px;
+  border: 1px solid var(--border-hairline);
+  background: rgba(7, 9, 13, 0.75);
+  color: var(--text-primary);
+  font-family: var(--font-display);
+  font-size: 0.9rem;
+  outline: none;
+}
+
+.alpen-input:focus {
+  border-color: var(--accent-glacier);
+}
+
+/* Aluminum Keycap Schematic */
+.keycap {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  height: 44px;
+  padding: 4px 10px;
+  border-radius: 8px;
+  background: linear-gradient(180deg, #334155 0%, #1e293b 65%, #0f172a 100%);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  border-bottom-width: 3px;
+  border-bottom-color: rgba(2, 6, 23, 0.9);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 4px 10px rgba(0, 0, 0, 0.45);
+  font-family: var(--font-mono);
+  font-weight: 700;
+  font-size: 0.8rem;
+  color: #f8fafc;
+  transition: all 0.14s ease;
+}
+
+.keycap.highlighted {
+  border-color: var(--accent-glacier);
+  box-shadow: 0 0 16px rgba(56, 189, 248, 0.45), inset 0 1px 0 rgba(186, 230, 253, 0.6);
+  color: #7dd3fc;
+}
+
+/* App Shell & Scrollable Hub */
+.app-shell {
+  position: relative;
+  width: 100dvw;
+  height: 100dvh;
+  overflow: hidden;
+  background:
+    radial-gradient(circle at 20% 10%, rgba(56, 189, 248, 0.11), transparent 45%),
+    radial-gradient(circle at 80% 85%, rgba(148, 163, 184, 0.08), transparent 45%),
+    var(--bg-obsidian);
+}
+
+.hub-scroll {
+  height: calc(100dvh - 64px);
+  overflow-y: auto;
+  padding: 16px max(16px, env(safe-area-inset-right)) max(24px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+}
+
+.hub-scroll::-webkit-scrollbar,
+.custom-scroll::-webkit-scrollbar {
+  width: 6px;
+}
+
+.hub-scroll::-webkit-scrollbar-thumb,
+.custom-scroll::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.3);
+  border-radius: 999px;
+}
+
+/* Game Canvas & HUD */
+.canvas-stage {
+  position: fixed;
+  inset: 0;
+  width: 100dvw;
+  height: 100dvh;
+  z-index: 1;
+}
+
+.hud-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  pointer-events: none;
+  padding:
+    max(12px, env(safe-area-inset-top))
+    max(16px, env(safe-area-inset-right))
+    max(12px, env(safe-area-inset-bottom))
+    max(16px, env(safe-area-inset-left));
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+
+.hud-interactive {
+  pointer-events: auto;
+}
+
+/* Portrait Rotate Lock Overlay (only triggers in portrait on narrow/touch viewports) */
+.portrait-guard {
+  display: none;
+}
+
+@media (orientation: portrait) and (max-width: 900px) {
+  .portrait-guard {
+    position: fixed;
+    inset: 0;
+    z-index: 9999;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 14px;
+    padding: 28px;
+    text-align: center;
+    background: rgba(7, 9, 13, 0.96);
+    backdrop-filter: blur(18px);
+  }
+}
+
+/* Touch Controls */
+.touch-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  pointer-events: none;
+  padding:
+    max(12px, env(safe-area-inset-top))
+    max(18px, env(safe-area-inset-right))
+    max(16px, env(safe-area-inset-bottom))
+    max(18px, env(safe-area-inset-left));
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+}
+
+.touch-btn {
+  pointer-events: auto;
+  touch-action: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  background: rgba(15, 23, 42, 0.62);
+  backdrop-filter: blur(10px);
+  color: #f8fafc;
+  font-family: var(--font-mono);
+  font-weight: 700;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25);
+}
+
+.touch-btn:active {
+  background: rgba(56, 189, 248, 0.35);
+  border-color: var(--accent-glacier);
+}
+
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(3, 6, 12, 0.78);
+  backdrop-filter: blur(12px);
+}

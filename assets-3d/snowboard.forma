@@ -1,0 +1,32 @@
+# ALPEN - Freeride Snowboard with Rockered Nose/Tail & Dual Angled Bindings
+board_deck = sweep(
+  [(-0.128, -0.008), (0.128, -0.008), (0.120, 0.008), (-0.120, 0.008)],
+  [
+    (0, -0.79, 0.068),
+    (0, -0.71, 0.022),
+    (0, -0.52, 0.009),
+    (0,  0.00, 0.016),
+    (0,  0.52, 0.009),
+    (0,  0.71, 0.022),
+    (0,  0.79, 0.068)
+  ]
+) | mat("matte_obsidian", color=(0.06, 0.08, 0.11), metallic=0.22, roughness=0.34)
+
+board_edge = sweep(
+  [(-0.132, -0.009), (0.132, -0.009), (0.132, -0.004), (-0.132, -0.004)],
+  [(0, -0.74, 0.036), (0, -0.52, 0.009), (0, 0.0, 0.016), (0, 0.52, 0.009), (0, 0.74, 0.036)]
+) | mat("steel_edge", color=(0.82, 0.86, 0.92), metallic=0.95, roughness=0.16)
+
+board_inlay = box(0.08, 1.06, 0.005, at=(0, 0, 0.024)) | bevel(vertical, 0.015, segs=2)
+  | mat("ice_silver", color=(0.74, 0.80, 0.86), metallic=0.88, roughness=0.24)
+
+# Dual angled bindings helper
+_base = box(0.11, 0.23, 0.016, z0=0) | bevel(vertical, 0.014, segs=2)
+_highback = box(0.10, 0.022, 0.135, at=(0, -0.105, 0.072)) | rot(10, 0, 0) | bevel(top_rim, 0.006, segs=2)
+_strap = arc_tube(center=(0, 0.025, 0.045), rx=0.062, rz=0.042, start=-10, end=190, r=0.013)
+_bind = _base | add(_highback) | add(_strap)
+
+binding_front = _bind | rot(0, 0, 15) | move(0, 0.25, 0.025)
+  | mat("anodized_alu", color=(0.20, 0.24, 0.30), metallic=0.82, roughness=0.28)
+binding_rear = _bind | rot(0, 0, -12) | move(0, -0.25, 0.025)
+  | mat("anodized_alu", color=(0.20, 0.24, 0.30), metallic=0.82, roughness=0.28)

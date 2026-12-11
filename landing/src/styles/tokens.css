@@ -1,0 +1,64 @@
+:root {
+  /* Core Obsidian & Anodized Aluminum Surfaces */
+  --bg-obsidian: #07090d;
+  --bg-obsidian-elevated: #0c1017;
+  --bg-panel-frost: rgba(11, 15, 22, 0.72);
+  --bg-panel-frost-strong: rgba(9, 12, 18, 0.88);
+
+  /* Brushed Aluminum Gradients & Hairlines */
+  --alu-sheen: linear-gradient(
+    135deg,
+    rgba(232, 238, 247, 0.14) 0%,
+    rgba(164, 178, 198, 0.05) 36%,
+    rgba(255, 255, 255, 0.11) 52%,
+    rgba(120, 134, 156, 0.04) 100%
+  );
+  --alu-plate: linear-gradient(
+    160deg,
+    #1c222d 0%,
+    #12161e 48%,
+    #191f2a 100%
+  );
+  --alu-pill: linear-gradient(
+    180deg,
+    rgba(244, 248, 255, 0.96) 0%,
+    rgba(196, 206, 220, 0.92) 52%,
+    rgba(226, 234, 245, 0.95) 100%
+  );
+
+  --hairline: rgba(214, 224, 238, 0.14);
+  --hairline-strong: rgba(226, 236, 248, 0.28);
+  --hairline-inner: rgba(255, 255, 255, 0.06);
+
+  /* Typography */
+  --font-display: 'Space Grotesk', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+  --text-primary: #f1f5fb;
+  --text-secondary: #a8b4c7;
+  --text-muted: #6e7b8f;
+  --text-dark-ink: #07090d;
+
+  /* Alpine Accents */
+  --accent-ice: #8ce0ff;
+  --accent-ice-dim: rgba(140, 224, 255, 0.16);
+  --accent-amber: #f5a65b;
+  --accent-amber-dim: rgba(245, 166, 91, 0.16);
+  --accent-hazard: #ff4d5a;
+  --accent-hazard-dim: rgba(255, 77, 90, 0.16);
+  --accent-emerald: #5ee6b5;
+
+  /* Dynamic Scroll-Driven Fallback Vars (0..1) */
+  --scroll-p: 0;
+  --scroll-vel: 0;
+
+  /* Layout & Radii */
+  --container-max: 1240px;
+  --radius-xs: 6px;
+  --radius-sm: 10px;
+  --radius-md: 16px;
+  --radius-lg: 22px;
+  --shadow-chassis:
+    0 24px 64px -18px rgba(0, 0, 0, 0.85),
+    inset 0 1px 0 rgba(255, 255, 255, 0.12);
+}

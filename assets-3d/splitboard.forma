@@ -1,0 +1,30 @@
+# ALPEN - Two-Half Touring Splitboard with Center Seam & Anodized Clips
+_half_prof = [(-0.064, -0.008), (0.064, -0.008), (0.060, 0.008), (-0.060, 0.008)]
+
+split_left = sweep(_half_prof, [
+  (-0.069, -0.81, 0.072), (-0.069, -0.72, 0.022), (-0.069, -0.52, 0.009),
+  (-0.069, 0.0, 0.016), (-0.069, 0.52, 0.009), (-0.069, 0.72, 0.022), (-0.069, 0.81, 0.072)
+]) | mat("alpine_slate", color=(0.12, 0.16, 0.22), metallic=0.25, roughness=0.35)
+
+split_right = sweep(_half_prof, [
+  (0.069, -0.81, 0.072), (0.069, -0.72, 0.022), (0.069, -0.52, 0.009),
+  (0.069, 0.0, 0.016), (0.069, 0.52, 0.009), (0.069, 0.72, 0.022), (0.069, 0.81, 0.072)
+]) | mat("alpine_slate", color=(0.12, 0.16, 0.22), metallic=0.25, roughness=0.35)
+
+# Anodized cyan-blue tip/tail/mid clips bridging the 4mm seam
+_clip = box(0.056, 0.036, 0.012) | bevel(vertical, 0.006, segs=2)
+clips = _clip | move(0, 0.64, 0.024)
+  | add(_clip, at=(0, -0.64, 0.024))
+  | add(_clip, at=(0, 0.0, 0.026))
+  | mat("anodized_cyan", color=(0.16, 0.68, 0.88), metallic=0.88, roughness=0.22)
+
+# Touring pucks & angled bindings
+_base = box(0.11, 0.22, 0.016, z0=0) | bevel(vertical, 0.012, segs=2)
+_highback = box(0.098, 0.022, 0.13, at=(0, -0.10, 0.070)) | rot(8, 0, 0)
+_strap = arc_tube(center=(0, 0.02, 0.044), rx=0.06, rz=0.04, start=-10, end=190, r=0.012)
+_bind = _base | add(_highback) | add(_strap)
+
+binding_front = _bind | rot(0, 0, 15) | move(0, 0.25, 0.026)
+  | mat("brushed_alu", color=(0.76, 0.80, 0.86), metallic=0.92, roughness=0.22)
+binding_rear = _bind | rot(0, 0, -10) | move(0, -0.25, 0.026)
+  | mat("brushed_alu", color=(0.76, 0.80, 0.86), metallic=0.92, roughness=0.22)

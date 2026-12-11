@@ -1,0 +1,16 @@
+# ALPEN - Luxury Orange-and-Aluminum Weighted Alpine Training Cone
+# Weighted octagonal anodized-aluminum base plate
+base_plate = cyl(0.21, 0.042, segs=8, z0=0.0) | bevel(top_rim, 0.010, segs=2)
+  | mat("brushed_alu", color=(0.75, 0.79, 0.85), metallic=0.92, roughness=0.22)
+
+# High-vis alpine orange conical body
+cone_body = cone(0.155, 0.036, 0.56, segs=20, z0=0.038)
+  | add(sphere(0.036), at=(0, 0, 0.598))
+  | mat("safety_orange", color=(0.96, 0.34, 0.06), metallic=0.08, roughness=0.36)
+
+# Dual reflective silver-white visibility collars
+collar_low = cone(0.125, 0.103, 0.095, segs=20, z0=0.18)
+  | mat("reflective_silver", color=(0.94, 0.96, 0.99), metallic=0.65, roughness=0.18)
+
+collar_high = cone(0.088, 0.068, 0.085, segs=20, z0=0.35)
+  | mat("reflective_silver", color=(0.94, 0.96, 0.99), metallic=0.65, roughness=0.18)

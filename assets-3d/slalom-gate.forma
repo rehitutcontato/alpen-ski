@@ -1,0 +1,22 @@
+# ALPEN - Hinged Competition Slalom Gate with Anodized Racing Flag Panel
+# Weighted snow-anchor collar + spring flex hinge
+base_boot = cyl(0.055, 0.12, segs=16, z0=0.0)
+  | add(torus(0.036, 0.012), at=(0, 0, 0.13))
+  | mat("brushed_alu", color=(0.74, 0.78, 0.84), metallic=0.92, roughness=0.22)
+
+# Main upright slalom pole (1.85m competition height) + twin guide pole
+pole_main = cyl(0.018, 1.72, segs=16, z0=0.12)
+  | add(sphere(0.022), at=(0, 0, 1.84))
+  | mat("anodized_red", color=(0.88, 0.15, 0.18), metallic=0.45, roughness=0.28)
+
+pole_outer = cyl(0.015, 1.65, segs=12, z0=0.12) | move(0.62, 0, 0)
+  | add(sphere(0.018), at=(0.62, 0, 1.77))
+  | mat("anodized_blue", color=(0.14, 0.42, 0.88), metallic=0.45, roughness=0.28)
+
+# Taut racing flag panel spanning between main & outer slalom poles
+flag_panel = box(0.60, 0.014, 0.48, at=(0.31, 0, 1.44)) | bevel(vertical, 0.004, segs=1)
+  | mat("racing_panel", color=(0.90, 0.18, 0.20), metallic=0.15, roughness=0.45)
+
+# Brushed silver stripe across flag panel
+flag_stripe = box(0.58, 0.018, 0.08, at=(0.31, 0, 1.44))
+  | mat("silver_accent", color=(0.90, 0.93, 0.96), metallic=0.85, roughness=0.22)

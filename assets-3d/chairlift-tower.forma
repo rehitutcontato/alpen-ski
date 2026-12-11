@@ -1,0 +1,38 @@
+# ALPEN - Steel Alpine Lift Pylon + Crossarm + Suspended Glass-and-Aluminum Gondola
+# Concrete foundation plinth
+plinth = box(1.6, 1.6, 0.6, z0=0.0) | bevel(top_rim, 0.08, segs=2)
+  | mat("concrete_base", color=(0.42, 0.45, 0.48), metallic=0.05, roughness=0.85)
+
+# Tapered galvanized steel mast + stiffening collar + crossarm beam + sheave wheels
+_mast = cone(0.36, 0.22, 8.6, segs=12, z0=0.55)
+_collar = cyl(0.40, 0.28, segs=12, z0=0.55)
+_crossarm = box(5.4, 0.34, 0.34, at=(0, 0, 9.05)) | bevel(vertical, 0.04, segs=1)
+_sheave_l = cyl(0.28, 0.12, segs=16, axis=x) | move(-2.45, 0.45, 9.05)
+  | add(cyl(0.28, 0.12, segs=16, axis=x), at=(-2.45, -0.45, 9.05))
+_sheave_r = cyl(0.28, 0.12, segs=16, axis=x) | move(2.45, 0.45, 9.05)
+  | add(cyl(0.28, 0.12, segs=16, axis=x), at=(2.45, -0.45, 9.05))
+
+pylon_steel = _mast | add(_collar) | add(_crossarm) | add(_sheave_l) | add(_sheave_r)
+  | mat("galvanized_steel", color=(0.56, 0.60, 0.65), metallic=0.85, roughness=0.35)
+
+# Haul cables passing over left & right sheaves
+cables = cyl(0.032, 9.0, segs=8, axis=y) | move(-2.45, 0, 9.32)
+  | add(cyl(0.032, 9.0, segs=8, axis=y), at=(2.45, 0, 9.32))
+  | mat("cable_steel", color=(0.22, 0.24, 0.28), metallic=0.90, roughness=0.30)
+
+# Suspended Luxury Gondola on right cable (at x=+2.45)
+_hanger = tube([(2.45, 0, 9.32), (2.45, 0, 8.2), (1.85, 0, 7.6), (2.45, 0, 6.75)], r=0.055)
+_cabin_base = box(1.55, 1.85, 0.42, at=(2.45, 0, 4.95)) | bevel(vertical, 0.18, segs=3)
+_cabin_roof = box(1.52, 1.82, 0.18, at=(2.45, 0, 6.66)) | bevel(vertical, 0.18, segs=3)
+_pillar_fl = cyl(0.045, 1.50, segs=8, z0=5.12) | move(1.78, 0.80, 0)
+_pillar_fr = cyl(0.045, 1.50, segs=8, z0=5.12) | move(3.12, 0.80, 0)
+_pillar_bl = cyl(0.045, 1.50, segs=8, z0=5.12) | move(1.78, -0.80, 0)
+_pillar_br = cyl(0.045, 1.50, segs=8, z0=5.12) | move(3.12, -0.80, 0)
+
+gondola_alu = _hanger | add(_cabin_base) | add(_cabin_roof)
+  | add(_pillar_fl) | add(_pillar_fr) | add(_pillar_bl) | add(_pillar_br)
+  | mat("brushed_alu", color=(0.76, 0.80, 0.86), metallic=0.92, roughness=0.22)
+
+# Panoramic tinted glass enclosure
+gondola_glass = box(1.38, 1.68, 1.38, at=(2.45, 0, 5.86)) | bevel(vertical, 0.14, segs=2)
+  | mat("alpine_glass", color=(0.12, 0.22, 0.32), metallic=0.1, roughness=0.08, alpha=0.38)

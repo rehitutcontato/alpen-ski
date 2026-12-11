@@ -1,0 +1,17 @@
+# ALPEN - Snow-Laden Alpine Evergreen Pine (Lean Polycount for Instancing)
+trunk = cone(0.18, 0.08, 1.35, segs=8, z0=0.0)
+  | mat("alpine_bark", color=(0.24, 0.16, 0.11), metallic=0.0, roughness=0.90)
+
+# 4 evergreen foliage tiers (segs=10 for lean instancing)
+foliage = cone(1.15, 0.35, 1.15, segs=10, z0=0.95)
+  | add(cone(0.95, 0.25, 1.10, segs=10, z0=1.80))
+  | add(cone(0.72, 0.16, 1.05, segs=10, z0=2.60))
+  | add(cone(0.45, 0.01, 0.95, segs=10, z0=3.35))
+  | mat("alpine_spruce", color=(0.08, 0.22, 0.14), metallic=0.0, roughness=0.82)
+
+# Crisp snow mantle resting cleanly on each bough tier
+snow_caps = cone(1.10, 0.32, 0.34, segs=10, z0=1.78)
+  | add(cone(0.90, 0.22, 0.32, segs=10, z0=2.58))
+  | add(cone(0.68, 0.14, 0.30, segs=10, z0=3.33))
+  | add(cone(0.36, 0.01, 0.38, segs=10, z0=3.94))
+  | mat("fresh_snow", color=(0.94, 0.97, 1.0), metallic=0.0, roughness=0.65)

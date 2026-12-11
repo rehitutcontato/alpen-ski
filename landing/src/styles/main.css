@@ -1,0 +1,1536 @@
+@import './tokens.css';
+@import './scroll-driven.css';
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  background-color: var(--bg-obsidian);
+  color: var(--text-primary);
+  font-family: var(--font-display);
+  scroll-behavior: smooth;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  background-color: var(--bg-obsidian);
+  color: var(--text-primary);
+  overflow-x: clip;
+  line-height: 1.5;
+}
+
+img {
+  display: block;
+  max-width: 100%;
+}
+
+button,
+a {
+  font-family: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+/* ==========================================================================
+   Fixed Sticky Full-Bleed Mountain Backdrop + Peripheral Snow Tunnel
+   ========================================================================== */
+.mountain-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  overflow: hidden;
+  background: var(--bg-obsidian);
+}
+
+.backdrop-stage {
+  position: absolute;
+  inset: -4%;
+  width: 108%;
+  height: 108%;
+  background-size: cover;
+  background-position: center;
+  will-change: transform, opacity;
+  filter: saturate(0.92) contrast(1.06) brightness(0.76);
+}
+
+.backdrop-stage--summit {
+  background-image: url('/images/hero-pov-descent.png');
+}
+
+.backdrop-stage--golden {
+  background-image: url('/images/scroll-resort-golden.png');
+}
+
+.backdrop-stage--night {
+  background-image: url('/images/scroll-night-headlamp.png');
+}
+
+.mountain-backdrop__vignette {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(circle at 50% 42%, rgba(7, 9, 13, 0.16) 0%, rgba(7, 9, 13, 0.78) 72%, rgba(7, 9, 13, 0.96) 100%),
+    linear-gradient(180deg, rgba(7, 9, 13, 0.56) 0%, rgba(7, 9, 13, 0.28) 38%, rgba(7, 9, 13, 0.86) 100%);
+}
+
+.mountain-backdrop__scanlines {
+  position: absolute;
+  inset: 0;
+  opacity: 0.22;
+  background-image:
+    linear-gradient(rgba(220, 232, 248, 0.04) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(220, 232, 248, 0.04) 1px, transparent 1px);
+  background-size: 96px 96px;
+  mask-image: radial-gradient(circle at center, transparent 22%, black 92%);
+}
+
+.horizon-grid__reticle {
+  position: absolute;
+  inset: 14% 7%;
+  border: 1px solid rgba(214, 224, 238, 0.07);
+  border-radius: var(--radius-lg);
+}
+
+.velocity-tunnel-canvas {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 1;
+  pointer-events: none;
+}
+
+/* ==========================================================================
+   Main Content Shell & Brushed Aluminum Top Bar
+   ========================================================================== */
+.alpen-page {
+  position: relative;
+  z-index: 2;
+}
+
+.top-nav {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  backdrop-filter: blur(18px) saturate(140%);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  background: rgba(7, 9, 13, 0.68);
+  border-bottom: 1px solid var(--hairline);
+}
+
+.top-nav__inner {
+  max-width: var(--container-max);
+  margin: 0 auto;
+  padding: 0.85rem 1.5rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.brand-lockup {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.75rem;
+  text-decoration: none;
+  color: var(--text-primary);
+}
+
+.brand-lockup__mark {
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+  border: 1px solid var(--hairline-strong);
+  object-fit: cover;
+  background: #0d121a;
+}
+
+.brand-lockup__word {
+  font-weight: 700;
+  font-size: 1.05rem;
+  letter-spacing: 0.22em;
+}
+
+.brand-lockup__tag {
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  letter-spacing: 0.12em;
+  color: var(--text-muted);
+  border-left: 1px solid var(--hairline);
+  padding-left: 0.75rem;
+}
+
+.top-nav__links {
+  display: flex;
+  align-items: center;
+  gap: 1.4rem;
+}
+
+.top-nav__links a {
+  color: var(--text-secondary);
+  text-decoration: none;
+  font-size: 0.82rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  transition: color 0.2s ease;
+}
+
+.top-nav__links a:hover {
+  color: var(--text-primary);
+}
+
+.top-nav__actions {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+}
+
+/* ==========================================================================
+   Buttons & CNC Metallic Pills
+   ========================================================================== */
+.btn-primary-alu {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.6rem;
+  padding: 0.92rem 1.65rem;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.75);
+  background: var(--alu-pill);
+  color: var(--text-dark-ink);
+  font-weight: 700;
+  font-size: 0.86rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  text-decoration: none;
+  box-shadow:
+    0 12px 32px rgba(140, 224, 255, 0.18),
+    inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
+}
+
+.btn-primary-alu:hover {
+  transform: translateY(-2px);
+  box-shadow:
+    0 16px 40px rgba(140, 224, 255, 0.28),
+    inset 0 1px 0 rgba(255, 255, 255, 1);
+}
+
+.btn-primary-alu--sm {
+  padding: 0.56rem 1.05rem;
+  font-size: 0.72rem;
+}
+
+.btn-secondary-glass {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.6rem;
+  padding: 0.92rem 1.55rem;
+  border-radius: 999px;
+  border: 1px solid var(--hairline-strong);
+  background: rgba(16, 22, 32, 0.74);
+  backdrop-filter: blur(14px);
+  color: var(--text-primary);
+  font-weight: 600;
+  font-size: 0.86rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  text-decoration: none;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  transition: border-color 0.2s ease, background 0.2s ease, transform 0.2s ease;
+}
+
+.btn-secondary-glass:hover {
+  border-color: var(--accent-ice);
+  background: rgba(24, 33, 46, 0.88);
+  transform: translateY(-2px);
+}
+
+.btn-secondary-glass--sm {
+  padding: 0.56rem 1rem;
+  font-size: 0.72rem;
+}
+
+/* ==========================================================================
+   Floating Brushed-Aluminum Telemetry Rail
+   ========================================================================== */
+.telemetry-rail {
+  position: fixed;
+  right: 1.35rem;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 25;
+  width: 172px;
+  padding: 1rem 0.9rem;
+  border-radius: var(--radius-md);
+  background: var(--alu-plate);
+  background-image: var(--alu-sheen), var(--alu-plate);
+  border: 1px solid var(--hairline-strong);
+  box-shadow: var(--shadow-chassis);
+  backdrop-filter: blur(18px);
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+}
+
+.telemetry-rail__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-family: var(--font-mono);
+  font-size: 0.64rem;
+  letter-spacing: 0.14em;
+  color: var(--text-muted);
+  border-bottom: 1px solid var(--hairline);
+  padding-bottom: 0.5rem;
+}
+
+.telemetry-rail__live-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent-ice);
+  box-shadow: 0 0 8px var(--accent-ice);
+}
+
+.telemetry-rail__metrics {
+  display: flex;
+  flex-direction: column;
+  gap: 0.72rem;
+}
+
+.telemetry-metric {
+  display: flex;
+  flex-direction: column;
+  gap: 0.12rem;
+}
+
+.telemetry-metric__label {
+  font-family: var(--font-mono);
+  font-size: 0.62rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.telemetry-metric__value {
+  font-family: var(--font-mono);
+  font-size: 1.08rem;
+  font-weight: 700;
+  color: var(--text-primary);
+  letter-spacing: 0.02em;
+}
+
+.telemetry-metric__value--ice {
+  color: var(--accent-ice);
+}
+
+.telemetry-rail__track-wrap {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  padding-top: 0.45rem;
+  border-top: 1px solid var(--hairline);
+}
+
+.telemetry-rail__track {
+  position: relative;
+  width: 4px;
+  height: 68px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+.telemetry-rail__fill {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, var(--accent-ice), var(--accent-amber));
+  border-radius: 999px;
+}
+
+.telemetry-rail__zone {
+  font-family: var(--font-mono);
+  font-size: 0.64rem;
+  line-height: 1.35;
+  color: var(--text-secondary);
+}
+
+.telemetry-rail__zone strong {
+  display: block;
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+/* ==========================================================================
+   Shared Section Layout & Glass Frost / Aluminum Panels
+   ========================================================================== */
+.section-block {
+  position: relative;
+  max-width: var(--container-max);
+  margin: 0 auto;
+  padding: 5.5rem 1.5rem;
+  padding-right: clamp(1.5rem, 14vw, 13.5rem);
+}
+
+.section-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 1.25rem;
+  margin-bottom: 2.4rem;
+}
+
+.eyebrow-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.34rem 0.78rem;
+  border-radius: 999px;
+  border: 1px solid var(--hairline-strong);
+  background: rgba(15, 20, 29, 0.75);
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--accent-ice);
+  margin-bottom: 0.85rem;
+}
+
+.section-title {
+  margin: 0;
+  font-size: clamp(2rem, 4.1vw, 3.35rem);
+  font-weight: 700;
+  line-height: 1.04;
+  letter-spacing: -0.03em;
+}
+
+.section-lead {
+  max-width: 580px;
+  margin: 0.85rem 0 0;
+  font-size: 1.04rem;
+  color: var(--text-secondary);
+}
+
+.elevation-pill {
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  letter-spacing: 0.1em;
+  color: var(--text-secondary);
+  padding: 0.45rem 0.85rem;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--hairline);
+  background: rgba(12, 16, 23, 0.78);
+}
+
+.frost-panel {
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--hairline);
+  background: var(--bg-panel-frost);
+  background-image: var(--alu-sheen);
+  backdrop-filter: blur(22px) saturate(135%);
+  -webkit-backdrop-filter: blur(22px) saturate(135%);
+  box-shadow: var(--shadow-chassis);
+  padding: 1.75rem;
+}
+
+.frost-panel--strong {
+  background: var(--bg-panel-frost-strong);
+  background-image: var(--alu-sheen);
+}
+
+.mono-tag {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+/* ==========================================================================
+   Section 1: Summit Hero
+   ========================================================================== */
+.hero-section {
+  min-height: calc(100vh - 64px);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding-top: 3.5rem;
+  padding-bottom: 4rem;
+}
+
+.hero-card {
+  max-width: 780px;
+  padding: clamp(1.8rem, 4vw, 3rem);
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--hairline-strong);
+  background: rgba(7, 10, 15, 0.62);
+  background-image: var(--alu-sheen);
+  backdrop-filter: blur(20px);
+  box-shadow: var(--shadow-chassis);
+}
+
+.hero-brand-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 1rem;
+  margin-bottom: 1.5rem;
+}
+
+.hero-logo-frame {
+  width: 66px;
+  height: 66px;
+  border-radius: 16px;
+  padding: 6px;
+  border: 1px solid var(--hairline-strong);
+  background: var(--alu-plate);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18);
+}
+
+.hero-logo-frame img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 10px;
+}
+
+.hero-parvus-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+  padding: 0.42rem 0.9rem;
+  border-radius: 999px;
+  border: 1px solid var(--hairline-strong);
+  background: rgba(14, 19, 28, 0.85);
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  letter-spacing: 0.18em;
+  color: var(--text-primary);
+}
+
+.hero-parvus-badge span {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent-ice);
+}
+
+.hero-title {
+  margin: 0;
+  font-size: clamp(3.3rem, 8.6vw, 6.4rem);
+  font-weight: 700;
+  letter-spacing: -0.045em;
+  line-height: 0.92;
+  background: linear-gradient(180deg, #ffffff 0%, #c8d3e3 68%, #7e8ca3 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.hero-subtitle {
+  margin: 1.25rem 0 0;
+  font-size: clamp(1.06rem, 1.9vw, 1.32rem);
+  color: var(--text-secondary);
+  max-width: 60ch;
+}
+
+.hero-cta-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.95rem;
+  margin-top: 2rem;
+}
+
+.hero-specs-strip {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.85rem;
+  margin-top: 2.25rem;
+  padding-top: 1.5rem;
+  border-top: 1px solid var(--hairline);
+}
+
+.hero-spec-item {
+  display: flex;
+  flex-direction: column;
+  gap: 0.18rem;
+}
+
+.hero-spec-item strong {
+  font-family: var(--font-mono);
+  font-size: 0.96rem;
+  color: var(--text-primary);
+}
+
+.hero-spec-item span {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+}
+
+.hero-scroll-cue {
+  margin-top: 2rem;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.8rem;
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--text-secondary);
+}
+
+.hero-scroll-cue__line {
+  width: 34px;
+  height: 1px;
+  background: var(--accent-ice);
+  animation: cue-pulse 2s ease-in-out infinite;
+}
+
+@keyframes cue-pulse {
+  0%,
+  100% {
+    opacity: 0.35;
+    transform: scaleX(0.75);
+  }
+  50% {
+    opacity: 1;
+    transform: scaleX(1.1);
+  }
+}
+
+/* ==========================================================================
+   Section 2: Physics & Real-Audio Immersion
+   ========================================================================== */
+.physics-grid {
+  display: grid;
+  grid-template-columns: 1.15fr 0.85fr;
+  gap: 1.4rem;
+}
+
+.equation-cards {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+}
+
+.equation-card {
+  padding: 1.25rem;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--hairline);
+  background: rgba(11, 15, 22, 0.78);
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+.equation-card__formula {
+  font-family: var(--font-mono);
+  font-size: 0.98rem;
+  font-weight: 600;
+  color: var(--accent-ice);
+  padding: 0.5rem 0.7rem;
+  border-radius: var(--radius-xs);
+  background: rgba(140, 224, 255, 0.08);
+  border: 1px solid rgba(140, 224, 255, 0.2);
+}
+
+.equation-card h3 {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.equation-card p {
+  margin: 0;
+  font-size: 0.86rem;
+  color: var(--text-secondary);
+}
+
+.carve-lab {
+  margin-top: 1.2rem;
+  padding: 1.2rem;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--hairline-strong);
+  background: rgba(13, 18, 26, 0.84);
+}
+
+.carve-lab__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 0.8rem;
+}
+
+.carve-lab__slider {
+  width: 100%;
+  accent-color: var(--accent-ice);
+}
+
+.carve-lab__readout {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.75rem;
+  margin-top: 0.85rem;
+}
+
+.carve-lab__cell {
+  padding: 0.6rem 0.75rem;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--hairline);
+  background: rgba(7, 9, 13, 0.65);
+}
+
+.carve-lab__cell span {
+  display: block;
+  font-family: var(--font-mono);
+  font-size: 0.64rem;
+  color: var(--text-muted);
+}
+
+.carve-lab__cell strong {
+  font-family: var(--font-mono);
+  font-size: 0.96rem;
+  color: var(--text-primary);
+}
+
+.audio-deck {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.audio-track-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+}
+
+.audio-track-btn {
+  width: 100%;
+  text-align: left;
+  padding: 0.85rem 1rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--hairline);
+  background: rgba(13, 17, 25, 0.82);
+  color: var(--text-primary);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.85rem;
+  transition: border-color 0.2s ease, background 0.2s ease;
+}
+
+.audio-track-btn:hover,
+.audio-track-btn.is-playing {
+  border-color: var(--accent-ice);
+  background: rgba(20, 30, 44, 0.9);
+}
+
+.audio-track-btn__meta strong {
+  display: block;
+  font-size: 0.92rem;
+}
+
+.audio-track-btn__meta span {
+  display: block;
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  color: var(--text-muted);
+}
+
+.audio-track-btn__badge {
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  padding: 0.28rem 0.62rem;
+  border-radius: 999px;
+  border: 1px solid var(--hairline-strong);
+  color: var(--accent-ice);
+}
+
+.eq-bars {
+  display: flex;
+  align-items: flex-end;
+  gap: 4px;
+  height: 28px;
+  padding: 0.45rem 0.75rem;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--hairline);
+  background: rgba(7, 9, 13, 0.75);
+}
+
+.eq-bar {
+  flex: 1;
+  height: 25%;
+  border-radius: 2px;
+  background: var(--text-muted);
+  transition: height 0.2s ease, background 0.2s ease;
+}
+
+.eq-bars.is-active .eq-bar {
+  background: var(--accent-ice);
+  animation: eq-bounce 0.85s ease-in-out infinite alternate;
+}
+
+@keyframes eq-bounce {
+  0% {
+    height: 22%;
+  }
+  100% {
+    height: 92%;
+  }
+}
+
+/* ==========================================================================
+   Section 3: Infinite Procedural World + 4 Atmospheres + Hazards
+   ========================================================================== */
+.world-layout {
+  display: grid;
+  grid-template-columns: 1.25fr 0.75fr;
+  gap: 1.4rem;
+}
+
+.atmosphere-switcher {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.6rem;
+  margin-bottom: 1.1rem;
+}
+
+.atmo-tab {
+  padding: 0.75rem 0.7rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--hairline);
+  background: rgba(12, 16, 24, 0.85);
+  color: var(--text-secondary);
+  text-align: left;
+  transition: all 0.2s ease;
+}
+
+.atmo-tab strong {
+  display: block;
+  font-size: 0.86rem;
+  color: var(--text-primary);
+}
+
+.atmo-tab span {
+  display: block;
+  font-family: var(--font-mono);
+  font-size: 0.65rem;
+  color: var(--text-muted);
+}
+
+.atmo-tab.is-active {
+  border-color: var(--accent-ice);
+  background: rgba(24, 34, 48, 0.92);
+  box-shadow: inset 0 0 0 1px rgba(140, 224, 255, 0.22);
+}
+
+.atmosphere-viewport {
+  position: relative;
+  min-height: 280px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--hairline-strong);
+  overflow: hidden;
+  padding: 1.5rem;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  background-size: cover;
+  background-position: center;
+}
+
+.atmosphere-viewport__tint {
+  position: absolute;
+  inset: 0;
+  transition: background 0.35s ease;
+}
+
+.atmosphere-viewport__content {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 2.2rem;
+  height: 100%;
+}
+
+.weather-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.weather-pill {
+  padding: 0.36rem 0.78rem;
+  border-radius: 999px;
+  border: 1px solid var(--hairline-strong);
+  background: rgba(7, 9, 13, 0.72);
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+}
+
+.weather-pill.is-active {
+  border-color: var(--accent-ice);
+  color: var(--text-primary);
+  background: rgba(140, 224, 255, 0.16);
+}
+
+.atmo-telemetry-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.75rem;
+}
+
+.atmo-telemetry-cell {
+  padding: 0.75rem;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--hairline);
+  background: rgba(7, 9, 13, 0.74);
+  backdrop-filter: blur(10px);
+}
+
+.atmo-telemetry-cell span {
+  display: block;
+  font-family: var(--font-mono);
+  font-size: 0.64rem;
+  color: var(--text-muted);
+}
+
+.atmo-telemetry-cell strong {
+  font-family: var(--font-mono);
+  font-size: 0.92rem;
+}
+
+.hazard-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.hazard-card {
+  padding: 1.25rem;
+  border-radius: var(--radius-md);
+  border: 1px solid rgba(255, 77, 90, 0.34);
+  background: linear-gradient(155deg, rgba(42, 13, 18, 0.74), rgba(11, 14, 21, 0.88));
+}
+
+.hazard-card--amber {
+  border-color: rgba(245, 166, 91, 0.36);
+  background: linear-gradient(155deg, rgba(44, 26, 12, 0.72), rgba(11, 14, 21, 0.88));
+}
+
+.hazard-card__code {
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  letter-spacing: 0.14em;
+  color: var(--accent-hazard);
+}
+
+.hazard-card--amber .hazard-card__code {
+  color: var(--accent-amber);
+}
+
+.hazard-card h3 {
+  margin: 0.35rem 0 0.45rem;
+  font-size: 1.1rem;
+}
+
+.hazard-card p {
+  margin: 0;
+  font-size: 0.88rem;
+  color: var(--text-secondary);
+}
+
+.chunk-spec-card {
+  padding: 1.1rem 1.25rem;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--hairline);
+  background: rgba(11, 15, 22, 0.8);
+}
+
+.chunk-spec-card ul {
+  margin: 0.6rem 0 0;
+  padding-left: 1.1rem;
+  font-size: 0.85rem;
+  color: var(--text-secondary);
+}
+
+/* ==========================================================================
+   Section 4: Armory & Win-Win Honor System
+   ========================================================================== */
+.armory-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.55rem;
+  margin-bottom: 1.4rem;
+}
+
+.armory-tab {
+  padding: 0.62rem 1.05rem;
+  border-radius: 999px;
+  border: 1px solid var(--hairline);
+  background: rgba(13, 17, 25, 0.82);
+  color: var(--text-secondary);
+  font-size: 0.84rem;
+  font-weight: 600;
+  transition: all 0.2s ease;
+}
+
+.armory-tab.is-active {
+  background: var(--alu-pill);
+  color: var(--text-dark-ink);
+  border-color: rgba(255, 255, 255, 0.85);
+}
+
+.armory-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1rem;
+  margin-bottom: 1.4rem;
+}
+
+.gear-tier-card {
+  padding: 1.35rem;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--hairline);
+  background: rgba(11, 15, 22, 0.82);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 0.9rem;
+}
+
+.gear-tier-card--monster {
+  border-color: rgba(140, 224, 255, 0.42);
+  background: linear-gradient(155deg, rgba(16, 29, 44, 0.82), rgba(10, 14, 21, 0.9));
+}
+
+.gear-tier-card__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.tier-chip {
+  font-family: var(--font-mono);
+  font-size: 0.65rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  padding: 0.24rem 0.58rem;
+  border-radius: 999px;
+  border: 1px solid var(--hairline-strong);
+  color: var(--accent-ice);
+}
+
+.gear-tier-card h3 {
+  margin: 0.35rem 0 0.35rem;
+  font-size: 1.12rem;
+}
+
+.gear-tier-card p {
+  margin: 0;
+  font-size: 0.86rem;
+  color: var(--text-secondary);
+}
+
+.gear-stat-bars {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.gear-stat-row {
+  display: grid;
+  grid-template-columns: 78px 1fr 38px;
+  align-items: center;
+  gap: 0.5rem;
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  color: var(--text-secondary);
+}
+
+.gear-stat-track {
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+}
+
+.gear-stat-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--accent-ice), #ffffff);
+}
+
+.honor-banner {
+  display: grid;
+  grid-template-columns: 1.2fr 0.8fr;
+  gap: 1.4rem;
+  align-items: center;
+  padding: 1.5rem 1.75rem;
+  border-radius: var(--radius-md);
+  border: 1px solid rgba(94, 230, 181, 0.34);
+  background: linear-gradient(145deg, rgba(11, 30, 26, 0.72), rgba(10, 14, 21, 0.88));
+}
+
+.honor-banner h3 {
+  margin: 0.35rem 0 0.45rem;
+  font-size: 1.28rem;
+}
+
+.honor-banner p {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 0.92rem;
+}
+
+.honor-pillars {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.65rem;
+}
+
+.honor-pillar {
+  padding: 0.75rem;
+  border-radius: var(--radius-xs);
+  border: 1px solid rgba(94, 230, 181, 0.22);
+  background: rgba(7, 9, 13, 0.62);
+}
+
+.honor-pillar strong {
+  display: block;
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  color: var(--accent-emerald);
+}
+
+.honor-pillar span {
+  font-size: 0.78rem;
+  color: var(--text-secondary);
+}
+
+/* ==========================================================================
+   Section 5: 3 Game Modes + Spotify House Deck + Mobile Landscape + Footer
+   ========================================================================== */
+.modes-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1rem;
+  margin-bottom: 1.5rem;
+}
+
+.mode-card {
+  padding: 1.45rem;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--hairline);
+  background: rgba(11, 15, 22, 0.84);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.mode-card__num {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  color: var(--accent-ice);
+  letter-spacing: 0.14em;
+}
+
+.mode-card h3 {
+  margin: 0.4rem 0 0.5rem;
+  font-size: 1.2rem;
+}
+
+.mode-card p {
+  margin: 0;
+  font-size: 0.88rem;
+  color: var(--text-secondary);
+}
+
+.mode-card__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.mode-chip {
+  font-family: var(--font-mono);
+  font-size: 0.66rem;
+  padding: 0.26rem 0.58rem;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--hairline);
+  background: rgba(7, 9, 13, 0.72);
+  color: var(--text-secondary);
+}
+
+.cockpit-split {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1.4rem;
+  margin-bottom: 2.5rem;
+}
+
+.spotify-deck-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.spotify-track-pill {
+  width: 100%;
+  text-align: left;
+  padding: 0.78rem 0.95rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--hairline);
+  background: rgba(8, 11, 17, 0.82);
+  color: var(--text-primary);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.spotify-track-pill.is-active {
+  border-color: var(--accent-emerald);
+  background: rgba(14, 32, 26, 0.85);
+}
+
+.spotify-track-pill strong {
+  display: block;
+  font-size: 0.9rem;
+}
+
+.spotify-track-pill span {
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  color: var(--text-muted);
+}
+
+/* Mobile Landscape Frame */
+.mobile-landscape-frame {
+  padding: 0.75rem;
+  border-radius: 24px;
+  border: 2px solid var(--hairline-strong);
+  background: var(--alu-plate);
+  box-shadow: var(--shadow-chassis);
+}
+
+.mobile-landscape-screen {
+  position: relative;
+  aspect-ratio: 19.5 / 9;
+  border-radius: 16px;
+  overflow: hidden;
+  border: 1px solid var(--hairline);
+  background:
+    linear-gradient(180deg, rgba(7, 9, 13, 0.25), rgba(7, 9, 13, 0.75)),
+    url('/images/hero-pov-descent.png') center / cover no-repeat;
+  padding: 0.9rem 1.1rem;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+
+.mobile-hud-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+}
+
+.mobile-hud-pill {
+  padding: 0.26rem 0.6rem;
+  border-radius: 999px;
+  background: rgba(7, 9, 13, 0.75);
+  border: 1px solid var(--hairline-strong);
+}
+
+.mobile-hud-bottom {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+}
+
+.mobile-thumb-pad {
+  width: 58px;
+  height: 58px;
+  border-radius: 50%;
+  border: 1px dashed rgba(140, 224, 255, 0.55);
+  background: rgba(7, 9, 13, 0.48);
+  display: grid;
+  place-items: center;
+  font-family: var(--font-mono);
+  font-size: 0.58rem;
+  color: var(--accent-ice);
+}
+
+/* Footer */
+.alpen-footer {
+  border-top: 1px solid var(--hairline);
+  padding: 2.2rem 0 1.2rem;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1.25rem;
+}
+
+.alpen-footer__credit strong {
+  display: block;
+  letter-spacing: 0.16em;
+  font-size: 0.88rem;
+}
+
+.alpen-footer__credit span {
+  font-size: 0.82rem;
+  color: var(--text-muted);
+}
+
+.alpen-footer__links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  align-items: center;
+}
+
+.alpen-footer__links a,
+.alpen-footer__links button {
+  background: none;
+  border: none;
+  padding: 0;
+  color: var(--text-secondary);
+  text-decoration: none;
+  font-size: 0.84rem;
+}
+
+.alpen-footer__links a:hover,
+.alpen-footer__links button:hover {
+  color: var(--accent-ice);
+}
+
+/* ==========================================================================
+   Native Accessible <dialog id="download-dialog" closedby="any">
+   Modern Web Guidance:
+   - Never set overflow: hidden on body
+   - Scope display under dialog[open] ONLY
+   - overscroll-behavior: contain on dialog:modal & dialog::backdrop
+   ========================================================================== */
+dialog#download-dialog {
+  margin: auto;
+  padding: 0;
+  border: 1px solid var(--hairline-strong);
+  border-radius: var(--radius-lg);
+  background: #0b0f16;
+  color: var(--text-primary);
+  width: min(560px, calc(100vw - 2rem));
+  max-height: calc(100dvh - 2rem);
+  box-shadow:
+    0 32px 96px rgba(0, 0, 0, 0.92),
+    inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
+
+dialog#download-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+dialog#download-dialog:modal {
+  overscroll-behavior: contain;
+}
+
+dialog#download-dialog::backdrop {
+  background: rgba(4, 6, 10, 0.78);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  overscroll-behavior: contain;
+}
+
+.dialog-shell {
+  padding: 1.65rem;
+  overflow-y: auto;
+  background-image: var(--alu-sheen);
+}
+
+.dialog-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+  border-bottom: 1px solid var(--hairline);
+  padding-bottom: 1rem;
+}
+
+.dialog-head h2 {
+  margin: 0.25rem 0 0;
+  font-size: 1.45rem;
+  line-height: 1.15;
+}
+
+.dialog-close-btn {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  border: 1px solid var(--hairline-strong);
+  background: rgba(16, 22, 32, 0.9);
+  color: var(--text-primary);
+  font-size: 1.1rem;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.dialog-close-btn:hover {
+  border-color: var(--accent-ice);
+}
+
+.dialog-artifact-box {
+  margin-top: 1.1rem;
+  padding: 1rem 1.1rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--hairline);
+  background: rgba(7, 9, 13, 0.78);
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.dialog-artifact-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.75rem;
+  font-family: var(--font-mono);
+  font-size: 0.76rem;
+}
+
+.dialog-artifact-row span {
+  color: var(--text-muted);
+}
+
+.dialog-smartscreen-note {
+  margin-top: 1rem;
+  padding: 0.9rem 1rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid rgba(245, 166, 91, 0.34);
+  background: rgba(44, 28, 12, 0.42);
+  font-size: 0.84rem;
+  color: var(--text-secondary);
+}
+
+.dialog-smartscreen-note strong {
+  display: block;
+  color: var(--accent-amber);
+  margin-bottom: 0.25rem;
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  letter-spacing: 0.08em;
+}
+
+.dialog-actions {
+  margin-top: 1.35rem;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+.dialog-actions .btn-primary-alu,
+.dialog-actions .btn-secondary-glass {
+  flex: 1 1 210px;
+}
+
+/* ==========================================================================
+   Responsive Breakpoints
+   ========================================================================== */
+@media (max-width: 1080px) {
+  .telemetry-rail {
+    position: fixed;
+    top: auto;
+    bottom: 0.75rem;
+    left: 0.75rem;
+    right: 0.75rem;
+    transform: none;
+    width: auto;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0.65rem 0.9rem;
+    gap: 0.85rem;
+  }
+
+  .telemetry-rail__header,
+  .telemetry-rail__track-wrap {
+    display: none;
+  }
+
+  .telemetry-rail__metrics {
+    width: 100%;
+    flex-direction: row;
+    justify-content: space-around;
+  }
+
+  .section-block {
+    padding-right: 1.5rem;
+    padding-bottom: 6rem;
+  }
+
+  .physics-grid,
+  .world-layout,
+  .cockpit-split,
+  .honor-banner {
+    grid-template-columns: 1fr;
+  }
+
+  .armory-grid,
+  .modes-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 760px) {
+  .top-nav__links {
+    display: none;
+  }
+
+  .hero-specs-strip,
+  .equation-cards,
+  .atmosphere-switcher,
+  .atmo-telemetry-grid,
+  .carve-lab__readout,
+  .honor-pillars {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+@media (max-width: 480px) {
+  .hero-specs-strip,
+  .equation-cards,
+  .atmosphere-switcher,
+  .atmo-telemetry-grid,
+  .honor-pillars {
+    grid-template-columns: 1fr;
+  }
+
+  .brand-lockup__tag,
+  .top-nav__actions .btn-secondary-glass--sm {
+    display: none;
+  }
+}

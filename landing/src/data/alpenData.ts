@@ -1,287 +1,451 @@
-export interface TelemetryStage {
-  id: string;
-  label: string;
-  sector: string;
-  elevationRange: string;
-}
+import type { EdgeBlurMarqueeImage } from '@/components/ui/edge-blur-marquee-hero';
 
-export interface AudioPreviewTrack {
-  id: string;
-  title: string;
-  subtitle: string;
-  src: string;
-  badge: string;
-  fallbackFreq: number;
-}
+export const HERO_MARQUEE_ROWS: EdgeBlurMarqueeImage[][] = [
+  [
+    {
+      src: './images/hero-pov-descent.png',
+      alt: 'Visão em primeira pessoa descendo pista alpina ensolarada com spray de neve',
+    },
+    {
+      src: './images/gallery-carve-edge.jpg',
+      alt: 'Esquis de titânio e carbono inclinando em carving fechado na neve firme',
+    },
+    {
+      src: './images/gallery-crevasse-jump.jpg',
+      alt: 'Salto sobre a fenda glacial azul em alta montanha',
+    },
+    {
+      src: './images/scroll-resort-golden.png',
+      alt: 'Pista do resort alpino ao entardecer com teleférico e chalés iluminados',
+    },
+    {
+      src: './images/gallery-pine-forest.jpg',
+      alt: 'Curvas em S por entre pinheiros cobertos de neve fresca',
+    },
+  ],
+  [
+    {
+      src: './images/scroll-night-headlamp.png',
+      alt: 'Descida noturna recortada pelo feixe do headlamp sob nevasca',
+    },
+    {
+      src: './images/gallery-hover-ski.jpg',
+      alt: 'Protótipo experimental de hover-ski sobre rocha escura',
+    },
+    {
+      src: './images/gallery-freestyle-kicker.jpg',
+      alt: 'Rampa de freestyle iluminada por refletores noturnos',
+    },
+    {
+      src: './images/gallery-bear-ridge.jpg',
+      alt: 'Urso alpino em clareira nevada entre pinheiros',
+    },
+    {
+      src: './images/gallery-carve-edge.jpg',
+      alt: 'Aço da lâmina cortando pista preparada em alta velocidade',
+    },
+  ],
+  [
+    {
+      src: './images/gallery-pine-forest.jpg',
+      alt: 'Traçado fora de pista na floresta de altitude',
+    },
+    {
+      src: './images/scroll-resort-golden.png',
+      alt: 'Gôndolas e iluminação de fim de tarde sobre o vale',
+    },
+    {
+      src: './images/hero-pov-descent.png',
+      alt: 'Largada no cume glacial com visibilidade limpa',
+    },
+    {
+      src: './images/gallery-hover-ski.jpg',
+      alt: 'Anéis de sustentação magnética de baixa resistência',
+    },
+    {
+      src: './images/gallery-crevasse-jump.jpg',
+      alt: 'Travessia aérea acima da vala glacial',
+    },
+  ],
+];
 
 export interface AtmospherePreset {
   id: 'dia' | 'entardecer' | 'noite-iluminada' | 'noite-tenebrosa';
   name: string;
-  code: string;
-  skyNote: string;
+  shortDesc: string;
+  timeLabel: string;
   backdropImage: string;
-  tintGradient: string;
+  tintOverlay: string;
   visibility: string;
   temperature: string;
   headlamp: string;
   description: string;
 }
 
-export interface ArmoryCategory {
-  id: 'skis' | 'snowboards' | 'splitboards' | 'hover' | 'apparel';
-  label: string;
-  tagline: string;
-  tiers: Array<{
-    tier: 'BASIC' | 'PRO' | 'MONSTER';
-    name: string;
-    craftRef: string;
-    description: string;
-    stats: Array<{ label: string; value: number }>;
-  }>;
-}
+export const ATMOSPHERE_PRESETS: AtmospherePreset[] = [
+  {
+    id: 'dia',
+    name: 'Dia Alpino',
+    shortDesc: 'Luz solar nítida e leitura de relevo em alto contraste',
+    timeLabel: '11:40 CET',
+    backdropImage: './images/hero-pov-descent.png',
+    tintOverlay: 'linear-gradient(180deg, rgba(16,16,16,0.12) 0%, rgba(16,16,16,0.72) 100%)',
+    visibility: '4.2 km',
+    temperature: '-9 °C',
+    headlamp: 'Desligado',
+    description:
+      'Sol direto sobre cristas virgens com sombras duras para ler inclinações e antecipar a vala glacial.',
+  },
+  {
+    id: 'entardecer',
+    name: 'Entardecer',
+    shortDesc: 'Reflexos dourados de fim de tarde e sombras alongadas',
+    timeLabel: '17:52 CET',
+    backdropImage: './images/scroll-resort-golden.png',
+    tintOverlay: 'linear-gradient(180deg, rgba(28,18,12,0.18) 0%, rgba(16,16,16,0.76) 100%)',
+    visibility: '2.8 km',
+    temperature: '-12 °C',
+    headlamp: 'Standby 20%',
+    description:
+      'Luz baixa aquece os chalés e torres de teleférico enquanto o vale entra rapidamente na penumbra.',
+  },
+  {
+    id: 'noite-iluminada',
+    name: 'Noite Iluminada',
+    shortDesc: 'Refletores de estádio alpino e feixe frio na pista',
+    timeLabel: '21:15 CET',
+    backdropImage: './images/gallery-freestyle-kicker.jpg',
+    tintOverlay: 'linear-gradient(180deg, rgba(12,18,28,0.22) 0%, rgba(16,16,16,0.78) 100%)',
+    visibility: '1.6 km',
+    temperature: '-16 °C',
+    headlamp: '1.200 lm',
+    description:
+      'Slalom noturno cinematográfico com torres de luz recortando os saltos e cristais suspensos no ar.',
+  },
+  {
+    id: 'noite-tenebrosa',
+    name: 'Noite Tenebrosa',
+    shortDesc: 'Breu total guiado apenas pelo foco do seu capacete',
+    timeLabel: '01:30 CET',
+    backdropImage: './images/scroll-night-headlamp.png',
+    tintOverlay: 'linear-gradient(180deg, rgba(8,10,14,0.42) 0%, rgba(16,16,16,0.88) 100%)',
+    visibility: '420 m',
+    temperature: '-22 °C',
+    headlamp: 'Máximo 2.400 lm',
+    description:
+      'Escuridão severa fora do cone de luz. Áudio espacial e reflexo imediato decidem a linha de descida.',
+  },
+];
 
-export interface GameModeItem {
-  id: string;
-  number: string;
-  title: string;
-  summary: string;
-  tags: string[];
-}
+export const WEATHER_CONDITIONS = [
+  { id: 'sol', label: 'Sol', detail: 'Aderência padrão e visibilidade limpa' },
+  { id: 'neve-firme', label: 'Neve Firme', detail: 'Carving preciso com +8% de velocidade final' },
+  { id: 'nevasca', label: 'Nevasca', detail: 'Neblina densa, vento lateral e powder fundo' },
+] as const;
 
-export interface HouseTrackItem {
+export const BRAND_MARKS = [
+  { name: 'Atomic', origin: 'Altenmarkt' },
+  { name: 'Stöckli', origin: 'Malters' },
+  { name: 'Zai', origin: 'Disentis' },
+  { name: 'Burton', origin: 'Burlington' },
+  { name: 'Jones', origin: 'Truckee' },
+  { name: "Arc'teryx", origin: 'North Van' },
+  { name: 'Bogner', origin: 'Munique' },
+  { name: 'Moncler', origin: 'Grenoble' },
+] as const;
+
+export interface AudioPreviewTrack {
   id: string;
   title: string;
-  artist: string;
-  bpm: number;
-  vibe: string;
+  subtitle: string;
+  src: string;
+  meta: string;
+  fallbackFreq: number;
 }
 
 export const AUDIO_PREVIEW_TRACKS: AudioPreviewTrack[] = [
   {
     id: 'carve-fast',
-    title: 'Carve Fast — Aço no Gelo',
-    subtitle: 'Corte de lâmina em alta inclinação (R = R_sc cos φ)',
+    title: 'Carve Fast',
+    subtitle: 'Lâmina cortando gelo em inclinação alta',
     src: '/play/audio/carve-fast.mp3',
-    badge: '110+ KM/H',
+    meta: '110+ km/h',
     fallbackFreq: 680,
   },
   {
     id: 'spray-brake',
-    title: 'Spray Brake — Hockey Stop',
-    subtitle: 'Derrapagem transversal e jato de cristais na borda',
+    title: 'Spray Brake',
+    subtitle: 'Frenagem transversal e jato de cristais',
     src: '/play/audio/spray-brake.mp3',
-    badge: 'FRENAGEM',
+    meta: 'Hockey Stop',
     fallbackFreq: 440,
   },
   {
     id: 'snow-glide',
-    title: 'Snow Glide — Powder Suave',
-    subtitle: 'Flutuação silenciosa em neve fresca acima de 1.800m',
+    title: 'Snow Glide',
+    subtitle: 'Deslize contínuo em neve fresca de altitude',
     src: '/play/audio/snow-glide-slow.mp3',
-    badge: 'FLOAT',
+    meta: 'Powder',
     fallbackFreq: 260,
   },
   {
     id: 'lift-ambience',
-    title: 'Lift Ambience — Teleférico',
-    subtitle: 'Vento de altitude e cabos de aço antes da largada',
+    title: 'Lift Ambience',
+    subtitle: 'Vento de cume e cabos de teleférico',
     src: '/play/audio/lift-ambience.mp3',
-    badge: 'CUME 3.842M',
+    meta: '3.842 m',
     fallbackFreq: 180,
   },
 ];
 
-export const ATMOSPHERE_PRESETS: AtmospherePreset[] = [
+export const SKI_SIDECUT_PRESETS = [
+  { id: 'zai', label: 'Zai 12.8m', radius: 12.8 },
+  { id: 'atomic', label: 'Atomic 14.5m', radius: 14.5 },
+  { id: 'armada', label: 'Armada 16.0m', radius: 16.0 },
+] as const;
+
+export const OPTIC_FLOW_CHANNELS = [
+  { name: 'Campo visual dinâmico', range: '72° a 104°', offsetPct: 12, spanPct: 76 },
+  { name: 'Estabilização VOR', range: 'Horizonte ativo', offsetPct: 8, spanPct: 82 },
+  { name: 'Filtro acústico dinâmico', range: 'BiquadFilter Hz', offsetPct: 22, spanPct: 64 },
+  { name: 'Trauma mola-amortecedor', range: 'Resposta tátil', offsetPct: 36, spanPct: 48 },
+] as const;
+
+export const ENGINE_GUARANTEES = [
   {
-    id: 'dia',
-    name: 'Dia',
-    code: '11:40 CET · HIGH ALPS',
-    skyNote: 'Contraste máximo e brilho glacial no cume',
-    backdropImage: './images/hero-pov-descent.png',
-    tintGradient:
-      'linear-gradient(155deg, rgba(14, 34, 58, 0.35), rgba(7, 9, 13, 0.72))',
-    visibility: '4.2 KM',
-    temperature: '-9 °C',
-    headlamp: 'STANDBY',
+    title: 'Terreno infinito sem travamento',
     description:
-      'Sol rasante sobre cristas virgens com sombras duras para leitura precisa de inclinação e valas.',
+      'Geração determinística em chunks com Floating Origin a cada 1.024 m para manter precisão após dezenas de quilômetros.',
   },
   {
-    id: 'entardecer',
-    name: 'Entardecer',
-    code: '17:52 CET · GOLDEN RIDGE',
-    skyNote: 'Luz âmbar de resort alpino e reflexos metálicos',
-    backdropImage: './images/scroll-resort-golden.png',
-    tintGradient:
-      'linear-gradient(155deg, rgba(84, 42, 16, 0.42), rgba(7, 9, 13, 0.76))',
-    visibility: '2.8 KM',
-    temperature: '-12 °C',
-    headlamp: 'AUTO 20%',
+    title: 'Cinco biomas interligados',
     description:
-      'Brilho dourado aquece os pinheiros enquanto o vale escurece rapidamente rumo às pistas técnicas.',
+      'Alternância orgânica entre Resort Piste, Floresta de Pinheiros, Freestyle Park, Glacier Crevasse e Backcountry Bear Ridge.',
   },
   {
-    id: 'noite-iluminada',
-    name: 'Noite Iluminada',
-    code: '21:15 CET · FLOODLIT RUN',
-    skyNote: 'Torres de refletor + feixe de capacete em alta velocidade',
-    backdropImage: './images/scroll-night-headlamp.png',
-    tintGradient:
-      'linear-gradient(155deg, rgba(16, 36, 64, 0.56), rgba(7, 9, 13, 0.82))',
-    visibility: '1.6 KM',
-    temperature: '-16 °C',
-    headlamp: '1.200 LM',
+    title: 'Cinco perfis gráficos escaláveis',
     description:
-      'Slalom noturno cinematográfico: luz fria de estádio alpino recortando cristais suspensos no ar.',
+      'Do perfil Ultra com sombras de 2.048 px ao modo Anti-Lag para rodar fluido em notebooks integrados e dispositivos móveis.',
+  },
+] as const;
+
+export interface BiomeMosaicTile {
+  id: string;
+  title: string;
+  description: string;
+  image: string;
+  alt: string;
+  spanClass: 'biome-tile--span8' | 'biome-tile--span4' | 'biome-tile--span6';
+}
+
+export const BIOME_MOSAIC: BiomeMosaicTile[] = [
+  {
+    id: 'crevasse',
+    title: 'Glacier Crevasse Canyon',
+    description:
+      'Fenda glacial aberta no setor intermediário. Velocidade e salto limpo garantem travessia com +400 pontos de honra.',
+    image: './images/gallery-crevasse-jump.jpg',
+    alt: 'Salto sobre fenda glacial aberta na montanha',
+    spanClass: 'biome-tile--span8',
   },
   {
-    id: 'noite-tenebrosa',
-    name: 'Noite Tenebrosa',
-    code: '01:30 CET · BLACKOUT',
-    skyNote: 'Apenas seu headlamp contra a tempestade e ursos',
-    backdropImage: './images/scroll-night-headlamp.png',
-    tintGradient:
-      'linear-gradient(155deg, rgba(4, 7, 14, 0.82), rgba(7, 9, 13, 0.94))',
-    visibility: '420 M',
-    temperature: '-22 °C',
-    headlamp: 'MAX 2.400 LM',
+    id: 'bear',
+    title: 'Backcountry Bear Ridge',
     description:
-      'Breu total fora do cone de luz. Som espacial e instinto definem quem sobrevive à vala enorme.',
+      'Ursos alpinos patrulham as clareiras. Desvios em alta velocidade somam +500 pontos de honra.',
+    image: './images/gallery-bear-ridge.jpg',
+    alt: 'Urso pardo alpino em clareira nevada entre pinheiros',
+    spanClass: 'biome-tile--span4',
+  },
+  {
+    id: 'forest',
+    title: 'Floresta de Pinheiros',
+    description:
+      'Bosques densos instanciados em GPU que exigem leitura antecipada e trocas rápidas de borda.',
+    image: './images/gallery-pine-forest.jpg',
+    alt: 'Descida entre pinheiros carregados de neve ao entardecer',
+    spanClass: 'biome-tile--span4',
+  },
+  {
+    id: 'resort',
+    title: 'Resort Piste e Teleférico',
+    description:
+      'Pistas preparadas, chalés alpinos e torres de teleférico com gôndolas animadas ao longo do vale.',
+    image: './images/scroll-resort-golden.png',
+    alt: 'Pista iluminada de resort alpino com teleférico ao pôr do sol',
+    spanClass: 'biome-tile--span8',
+  },
+  {
+    id: 'kicker',
+    title: 'Freestyle Park Noturno',
+    description:
+      'Rampas esculpidas para combinar Ollie, rotações aéreas e grabs antes do alinhamento no pouso.',
+    image: './images/gallery-freestyle-kicker.jpg',
+    alt: 'Rampa de freestyle iluminada sob o céu noturno',
+    spanClass: 'biome-tile--span6',
+  },
+  {
+    id: 'carving',
+    title: 'Trilho Real de Carving',
+    description:
+      'Cada curva grava rastros contínuos na neve proporcionalmente ao ângulo de inclinação da lâmina.',
+    image: './images/gallery-carve-edge.jpg',
+    alt: 'Esquis escavando trilha limpa na neve firme',
+    spanClass: 'biome-tile--span6',
   },
 ];
 
-export const WEATHER_CONDITIONS = [
-  { id: 'sol', label: 'Sol', detail: 'Aderência máxima · Drag padrão' },
-  { id: 'neve-firme', label: 'Neve Firme', detail: 'Carving cirúrgico · +8% velocidade' },
-  { id: 'nevasca', label: 'Nevasca', detail: 'Visibilidade reduzida · Powder profundo' },
-] as const;
+export interface ArmoryItemSpec {
+  id: string;
+  name: string;
+  brand: string;
+  tierLabel: string;
+  honorThreshold: number;
+  description: string;
+  image?: string;
+  stats: Array<{ label: string; display: string; pct: number }>;
+}
+
+export interface ArmoryCategory {
+  id: 'ski' | 'snowboard' | 'splitboard' | 'hover' | 'apparel';
+  label: string;
+  tagline: string;
+  items: ArmoryItemSpec[];
+}
 
 export const ARMORY_CATEGORIES: ArmoryCategory[] = [
   {
-    id: 'skis',
-    label: 'Skis',
-    tagline: 'Do controle escolar em cunha à lâmina de titânio de Copa do Mundo.',
-    tiers: [
+    id: 'ski',
+    label: 'Esquis',
+    tagline:
+      'Do controle ágil para aprender snowplow à precisão em carbono e pedra composta acima de 145 km/h.',
+    items: [
       {
-        tier: 'BASIC',
-        name: 'ALPEN Alpine-01',
-        craftRef: 'Insp. Atomic / Stöckli Entry',
+        id: 'atomic-bent-85',
+        name: 'Atomic Bent 85',
+        brand: 'Atomic',
+        tierLabel: 'Iniciante · All-Mountain',
+        honorThreshold: 0,
         description:
-          'Raio dócil e flexão progressiva para dominar snowplow, J-turn e transição paralela.',
+          'Esqui ágil de núcleo leve para dominar a cunha, curvas paralelas e primeiros saltos no park.',
         stats: [
-          { label: 'CARVE', value: 64 },
-          { label: 'VELOC.', value: 62 },
-          { label: 'FLOAT', value: 58 },
+          { label: 'Velocidade final', display: '88 km/h', pct: 52 },
+          { label: 'Aderência de borda', display: '0.88x', pct: 65 },
+          { label: 'Flutuação powder', display: '0.85x', pct: 55 },
         ],
       },
       {
-        tier: 'PRO',
-        name: 'Stöckli Laser Carbon',
-        craftRef: 'Insp. Zai / Stöckli Race',
+        id: 'stockli-laser-sc',
+        name: 'Stöckli Laser SC',
+        brand: 'Stöckli',
+        tierLabel: 'Avançado · Swiss Precision',
+        honorThreshold: 1100,
         description:
-          'Núcleo laminado em fibra de carbono para railroad carving com precisão sub-grau.',
+          'Construção suíça sanduíche titanal que transforma cada curva em trilho cirúrgico com alta força G.',
         stats: [
-          { label: 'CARVE', value: 88 },
-          { label: 'VELOC.', value: 85 },
-          { label: 'FLOAT', value: 72 },
+          { label: 'Velocidade final', display: '118 km/h', pct: 74 },
+          { label: 'Aderência de borda', display: '1.15x', pct: 86 },
+          { label: 'Flutuação powder', display: '0.92x', pct: 62 },
         ],
       },
       {
-        tier: 'MONSTER',
-        name: 'Bomber Titanium Apex',
-        craftRef: 'Insp. Bomber / Armada Monster',
+        id: 'zai-spada-titanium',
+        name: 'Zai Spada Titanium',
+        brand: 'Zai',
+        tierLabel: 'Monster · Carbon-Stone Hypercarve',
+        honorThreshold: 3600,
         description:
-          'Estabilidade brutal acima de 140 km/h com resposta imediata sobre gelo azul e valas.',
+          'Núcleo de pedra compósita e fibra de carbono para zero vibração em descida máxima.',
         stats: [
-          { label: 'CARVE', value: 98 },
-          { label: 'VELOC.', value: 99 },
-          { label: 'FLOAT', value: 84 },
+          { label: 'Velocidade final', display: '146 km/h', pct: 90 },
+          { label: 'Aderência de borda', display: '1.34x', pct: 98 },
+          { label: 'Flutuação powder', display: '1.10x', pct: 74 },
         ],
       },
     ],
   },
   {
-    id: 'snowboards',
+    id: 'snowboard',
     label: 'Snowboards',
-    tagline: 'Rocker agressivo para powder profundo, grabs e rotações limpas.',
-    tiers: [
+    tagline:
+      'Perfis direcionais e twin-tip com pop explosivo para saltos no park e rotações de 360 graus.',
+    items: [
       {
-        tier: 'BASIC',
-        name: 'Burton Process Core',
-        craftRef: 'Insp. Burton All-Mountain',
+        id: 'burton-ripcord',
+        name: 'Burton Ripcord',
+        brand: 'Burton',
+        tierLabel: 'Iniciante · Directional',
+        honorThreshold: 300,
         description:
-          'Twin direcional equilibrado para primeiras descidas laterais e curvas encadeadas.',
+          'Prancha direcional perdoadora com perfil Flat Top para curvas suaves e controle imediato.',
         stats: [
-          { label: 'CARVE', value: 62 },
-          { label: 'VELOC.', value: 64 },
-          { label: 'FLOAT', value: 74 },
+          { label: 'Velocidade final', display: '92 km/h', pct: 56 },
+          { label: 'Impulso de salto', display: '1.02x', pct: 72 },
+          { label: 'Flutuação powder', display: '1.12x', pct: 74 },
         ],
       },
       {
-        tier: 'PRO',
-        name: 'Jones Flagship Carbon',
-        craftRef: 'Insp. Jones Freeride',
+        id: 'burton-process',
+        name: 'Burton Process Flying V',
+        brand: 'Burton',
+        tierLabel: 'Avançado · Park Freestyle',
+        honorThreshold: 950,
         description:
-          'Bordas Traction Tech que mordem inclinações de 34° sem perder sustentação no pó.',
+          'Pop explosivo nos kickers do Freestyle Park, projetada para spins rápidos e grabs no ar.',
         stats: [
-          { label: 'CARVE', value: 84 },
-          { label: 'VELOC.', value: 86 },
-          { label: 'FLOAT', value: 91 },
+          { label: 'Velocidade final', display: '108 km/h', pct: 66 },
+          { label: 'Impulso de salto', display: '1.24x', pct: 88 },
+          { label: 'Flutuação powder', display: '1.18x', pct: 78 },
         ],
       },
       {
-        tier: 'MONSTER',
-        name: 'ALPEN Obsidian Swallowtail',
-        craftRef: 'Insp. Custom Alpine Powder',
+        id: 'burton-custom-x',
+        name: 'Burton Custom X Carbon',
+        brand: 'Burton',
+        tierLabel: 'Pro · Carbon Big Air',
+        honorThreshold: 2400,
         description:
-          'Rabeta recortada de alta flutuação + torque explosivo para saltos de 180° e 360°.',
+          'Carbono em 45 graus para precisão em halfpipes, alta velocidade e pousos comprometidos.',
         stats: [
-          { label: 'CARVE', value: 92 },
-          { label: 'VELOC.', value: 95 },
-          { label: 'FLOAT', value: 99 },
+          { label: 'Velocidade final', display: '128 km/h', pct: 80 },
+          { label: 'Impulso de salto', display: '1.32x', pct: 94 },
+          { label: 'Flutuação powder', display: '1.22x', pct: 82 },
         ],
       },
     ],
   },
   {
-    id: 'splitboards',
+    id: 'splitboard',
     label: 'Splitboards',
-    tagline: 'Engenharia bi-partida com travas anodizadas para travessias remotas.',
-    tiers: [
+    tagline:
+      'Chassi bipartido com travas anodizadas para máxima sustentação em neve profunda fora de pista.',
+    items: [
       {
-        tier: 'BASIC',
-        name: 'Touring Twin-Half',
-        craftRef: 'Split Entry',
+        id: 'burton-flight-split',
+        name: 'Burton Flight Attendant Split',
+        brand: 'Burton',
+        tierLabel: 'Backcountry · Touring Split',
+        honorThreshold: 1400,
         description:
-          'Prancha divisível com travas centrais em alumínio para subir cristas e descer firme.',
+          'Splitboard bipartida com travas anodizadas para flutuação superior em neve fofa fora de pista.',
         stats: [
-          { label: 'CARVE', value: 66 },
-          { label: 'VELOC.', value: 65 },
-          { label: 'FLOAT', value: 78 },
+          { label: 'Velocidade final', display: '112 km/h', pct: 68 },
+          { label: 'Aderência de borda', display: '1.06x', pct: 80 },
+          { label: 'Flutuação powder', display: '1.36x', pct: 90 },
         ],
       },
       {
-        tier: 'PRO',
-        name: 'Jones Solution Ultralight',
-        craftRef: 'Insp. Jones Carbon Split',
+        id: 'jones-solution-split',
+        name: 'Jones Solution Carbon Split',
+        brand: 'Jones',
+        tierLabel: 'Expedição · Deep Powder',
+        honorThreshold: 2800,
         description:
-          'Chassi aliviado que reduz fadiga em nevasca mantendo rigidez torsional de descida.',
+          'Referência em backcountry extremo que corta cristas de gelo e desliza sem afundar no pó.',
         stats: [
-          { label: 'CARVE', value: 86 },
-          { label: 'VELOC.', value: 84 },
-          { label: 'FLOAT', value: 93 },
-        ],
-      },
-      {
-        tier: 'MONSTER',
-        name: 'Zai Monolith Split-X',
-        craftRef: 'Insp. Zai Alpine Craft',
-        description:
-          'Juntas CNC sem folga e amortecimento magnético para enfrentar terrenos de geleira.',
-        stats: [
-          { label: 'CARVE', value: 94 },
-          { label: 'VELOC.', value: 92 },
-          { label: 'FLOAT', value: 98 },
+          { label: 'Velocidade final', display: '126 km/h', pct: 78 },
+          { label: 'Aderência de borda', display: '1.18x', pct: 88 },
+          { label: 'Flutuação powder', display: '1.46x', pct: 96 },
         ],
       },
     ],
@@ -289,138 +453,169 @@ export const ARMORY_CATEGORIES: ArmoryCategory[] = [
   {
     id: 'hover',
     label: 'Hover-Skis',
-    tagline: 'Protótipos experimentais de levitação magnética desbloqueados por honra.',
-    tiers: [
+    tagline:
+      'Protótipos experimentais de levitação magnética desbloqueados apenas por mérito técnico na pista.',
+    items: [
       {
-        tier: 'BASIC',
-        name: 'Aero-Blade Mk.I',
-        craftRef: 'ALPEN Lab Prototype',
+        id: 'alpen-aero-blade',
+        name: 'ALPEN Aero-Blade',
+        brand: 'ALPEN Lab',
+        tierLabel: 'Protótipo · Hover-Ski',
+        honorThreshold: 4800,
+        image: './images/gallery-hover-ski.jpg',
         description:
-          'Anéis de sustentação reduzem o atrito viscoso em neve úmida mantendo curvas suaves.',
+          'Propulsão magnética de efeito solo que elimina atrito na neve funda e amplia o salto.',
         stats: [
-          { label: 'CARVE', value: 76 },
-          { label: 'VELOC.', value: 84 },
-          { label: 'FLOAT', value: 95 },
+          { label: 'Velocidade final', display: '152 km/h', pct: 92 },
+          { label: 'Aderência de borda', display: '1.26x', pct: 93 },
+          { label: 'Flutuação powder', display: '1.50x', pct: 97 },
         ],
       },
       {
-        tier: 'PRO',
-        name: 'Aero-Blade Cryo-V2',
-        craftRef: 'Titanium Ring Array',
+        id: 'parvus-magneto-hover',
+        name: 'Parvus Magneto-Hover X',
+        brand: 'Parvus Originals',
+        tierLabel: 'Apex · Levitação Quântica',
+        honorThreshold: 7500,
+        image: './images/gallery-hover-ski.jpg',
         description:
-          'Propulsão lateral assistida que estabiliza aterrissagens após cruzar a Vala Enorme.',
+          'Anéis de levitação criogênica projetados para cruzar a Vala Enorme e liderar o cronômetro.',
         stats: [
-          { label: 'CARVE', value: 89 },
-          { label: 'VELOC.', value: 94 },
-          { label: 'FLOAT', value: 98 },
-        ],
-      },
-      {
-        tier: 'MONSTER',
-        name: 'ALPEN Singularity Hover',
-        craftRef: 'Honor Prestige Tier',
-        description:
-          'Zero arrasto na camada limite. Feixes ciano-gelo iluminam a pista em Noite Tenebrosa.',
-        stats: [
-          { label: 'CARVE', value: 99 },
-          { label: 'VELOC.', value: 100 },
-          { label: 'FLOAT', value: 100 },
+          { label: 'Velocidade final', display: '168 km/h', pct: 100 },
+          { label: 'Aderência de borda', display: '1.35x', pct: 100 },
+          { label: 'Flutuação powder', display: '1.55x', pct: 100 },
         ],
       },
     ],
   },
   {
     id: 'apparel',
-    label: 'Luxury Apparel',
-    tagline: 'Indumentária técnica de alta costura alpina com perks reais de física e manobras.',
-    tiers: [
+    label: 'Alta Costura',
+    tagline:
+      'Trajes visíveis em primeira e terceira pessoa com bônus reais de aerodinâmica, visão na nevasca e manobras.',
+    items: [
       {
-        tier: 'BASIC',
-        name: 'Montec Dune Shell',
-        craftRef: 'Insp. Montec Technical',
+        id: 'montec-stealth',
+        name: 'Montec Matte Stealth',
+        brand: 'Montec',
+        tierLabel: '+8% Estabilidade Aero',
+        honorThreshold: 600,
         description:
-          'Perk: +10% resistência térmica em nevasca e visibilidade nítida do HUD lateral.',
+          'Corte minimalista preto obsidiana com costuras seladas e zíperes ciano gelo.',
         stats: [
-          { label: 'AERO', value: 72 },
-          { label: 'TRICKS', value: 74 },
-          { label: 'CLIMA', value: 82 },
+          { label: 'Aerodinâmica', display: '+8%', pct: 68 },
+          { label: 'Estabilidade térmica', display: '+10%', pct: 72 },
         ],
       },
       {
-        tier: 'PRO',
-        name: 'Arc’teryx Rush Alpine',
-        craftRef: 'Insp. Arc’teryx Gore-Tex Pro',
+        id: 'arcteryx-alpha-sv',
+        name: "Arc'teryx Alpha SV Pro",
+        brand: "Arc'teryx",
+        tierLabel: '+25% Visibilidade na Nevasca',
+        honorThreshold: 1500,
         description:
-          'Perk: -12% arrasto aerodinâmico (Cd·A) e recuperação rápida de equilíbrio pós-salto.',
+          'Membrana GORE-TEX PRO alpina com leitura nítida da pista mesmo sob nevascas fechadas.',
         stats: [
-          { label: 'AERO', value: 90 },
-          { label: 'TRICKS', value: 86 },
-          { label: 'CLIMA', value: 94 },
+          { label: 'Visão em nevasca', display: '+25%', pct: 92 },
+          { label: 'Estabilidade térmica', display: '+20%', pct: 86 },
         ],
       },
       {
-        tier: 'MONSTER',
-        name: 'Moncler × Bogner Apex',
-        craftRef: 'Insp. Moncler / Bogner Couture',
+        id: 'bogner-fire-ice',
+        name: 'Bogner Fire+Ice',
+        brand: 'Bogner',
+        tierLabel: '+15% Honra em Carving G-Force',
+        honorThreshold: 3000,
         description:
-          'Perk: Libera assinatura visual de rastro cromado e bônus de multiplicador em manobras 360°.',
+          'Silhueta em carmesim e ouro escovado desenhada para curvas agressivas de alta força G.',
         stats: [
-          { label: 'AERO', value: 97 },
-          { label: 'TRICKS', value: 98 },
-          { label: 'CLIMA', value: 99 },
+          { label: 'Bônus de Carving', display: '+15%', pct: 88 },
+          { label: 'Aerodinâmica', display: '+5%', pct: 74 },
+        ],
+      },
+      {
+        id: 'moncler-grenoble',
+        name: 'Moncler Grenoble Titanium',
+        brand: 'Moncler',
+        tierLabel: '+20% Pontos de Trick & Prestígio',
+        honorThreshold: 5500,
+        description:
+          'Acabamento em alumínio escovado com bônus máximo em manobras aéreas e velocidade.',
+        stats: [
+          { label: 'Bônus de Tricks', display: '+20%', pct: 98 },
+          { label: 'Aerodinâmica', display: '+8%', pct: 84 },
         ],
       },
     ],
   },
 ];
 
-export const GAME_MODES: GameModeItem[] = [
+export const HONOR_PILLARS = [
+  {
+    title: 'Zero deduções',
+    detail: 'Quedas reiniciam seu ritmo, mas nunca descontam a Honra conquistada na sessão.',
+  },
+  {
+    title: 'Desbloqueio por mérito',
+    detail: 'Cada equipamento do Básico ao Hover-Ski é liberado apenas por técnica na encosta.',
+  },
+  {
+    title: 'Perks físicos reais',
+    detail: 'Os trajes alteram sua silhueta em primeira pessoa e melhoram aerodinâmica e visão.',
+  },
+  {
+    title: 'Sessão sem burocracia',
+    detail: 'Estado salvo em sessionStorage para partidas diretas sem cadastro nem senhas.',
+  },
+] as const;
+
+export const GAME_MODES = [
   {
     id: 'academy',
-    number: 'MODO 01',
-    title: 'Tutorial & Ski Academy',
+    title: 'Ski Academy',
+    subtitle: '6 missões guiadas na pista',
     summary:
-      'Drills reais guiados por cones: Snowplow, J-Turn, Parallel Carving, Hockey Stop e Railroad Carving com feedback de ângulo.',
-    tags: ['Missões com Cones', 'Zero Punição', 'Progressão Real'],
+      'Domine snowplow, slalom em 10 cones, carving acima de 28 graus, hockey stop na zona, descida de 14 portões e salto com spin no park.',
+    detail: 'Coaching ao vivo no HUD com progressão imediata em Pontos de Honra.',
   },
   {
     id: 'competition',
-    number: 'MODO 02',
-    title: 'Competição & Online',
+    title: 'Competição e Online',
+    subtitle: 'Slalom, Trick Jam e P2P',
     summary:
-      'Slalom e Downhill cronometrados por portões articulados. Identidade por nome único e ranking peer-to-peer em tempo real.',
-    tags: ['Slalom Gates', 'PeerJS Online', 'Ranking de Tempo'],
+      'Escolha seu nome único na sessão sem precisar de login. Corra contra rivais de IA, abas locais ou amigos via código de sala PeerJS.',
+    detail: 'Ranking compartilhado em tempo real para Slalom, Freestyle e Score Attack.',
   },
   {
     id: 'free',
-    number: 'MODO 03',
     title: 'Free Mode Infinito',
+    subtitle: '4 atmosferas e 3 climas',
     summary:
-      'Escolha Dia, Entardecer, Noite Iluminada ou Noite Tenebrosa com Sol, Neve Firme ou Nevasca. Explore sem limites de fronteira.',
-    tags: ['4 Atmosferas', '3 Climas', 'Chunk Infinito'],
+      'Combine Dia, Entardecer, Noite Iluminada ou Noite Tenebrosa com Sol, Neve Firme ou Nevasca e desça sem fronteiras.',
+    detail: 'Troque livremente entre qualquer equipamento e traje já desbloqueados.',
   },
-];
+] as const;
 
-export const SPOTIFY_HOUSE_TRACKS: HouseTrackItem[] = [
+export const SPOTIFY_HOUSE_TRACKS = [
   {
     id: 'system',
     title: "You're In My System (Alpine Mix)",
     artist: 'Parvus House Curated',
     bpm: 124,
-    vibe: 'Deep House · Subgrave quente para carving contínuo',
+    vibe: 'Deep House · Subgrave contínuo para linhas limpas de carving',
   },
   {
     id: 'glacier',
     title: 'Glacier Telemetry 04:00',
     artist: 'Zurich Midnight Club',
     bpm: 126,
-    vibe: 'Melodic House · Arpejos frios sincronizados com Optic Flow',
+    vibe: 'Melodic House · Arpejos frios sincronizados ao campo visual',
   },
   {
     id: 'crevasse',
     title: 'Whiteout Afterhours',
     artist: 'Engadin Modular',
     bpm: 128,
-    vibe: 'Driving Tech · Energia máxima na aproximação da Vala Enorme',
+    vibe: 'Driving Tech · Energia direta na aproximação da Vala Enorme',
   },
-];
+] as const;

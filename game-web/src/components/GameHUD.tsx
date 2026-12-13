@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   Award,
   Camera,
+  Gamepad2,
   Home,
   Pause,
   Play,
@@ -12,6 +13,7 @@ import {
   Trophy,
   Volume2,
   VolumeX,
+  Zap,
 } from 'lucide-react';
 import { GRAPHICS_PRESETS } from '../data/catalog';
 import { GraphicsPreset, RunConfig, TelemetrySnapshot } from '../types/game';
@@ -148,6 +150,21 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
             </div>
           )}
 
+          {telemetry.courseAheadHint && !telemetry.crashed && !telemetry.crevasseWarning && !telemetry.bearWarning && (
+            <div
+              className="alpen-badge"
+              style={{
+                background: 'rgba(15, 23, 42, 0.85)',
+                borderColor: '#38bdf8',
+                color: '#e0f2fe',
+                padding: '5px 13px',
+                fontSize: '0.72rem',
+              }}
+            >
+              <span>{telemetry.courseAheadHint}</span>
+            </div>
+          )}
+
           {telemetry.hazardBanner && (
             <div
               className="alpen-badge"
@@ -165,6 +182,22 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
             </div>
           )}
 
+          {telemetry.grinding && !telemetry.crashed && (
+            <div
+              className="alpen-badge"
+              style={{
+                background: 'rgba(16, 185, 129, 0.9)',
+                borderColor: '#a7f3d0',
+                color: '#022c22',
+                fontWeight: 800,
+                padding: '6px 14px',
+              }}
+            >
+              <Zap size={14} />
+              <span>GRIND · {telemetry.grindLabel}</span>
+            </div>
+          )}
+
           {telemetry.airborne && (
             <div
               className="alpen-badge"
@@ -177,8 +210,41 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
             >
               <span>
                 NO AR · {telemetry.airtimeSec.toFixed(1)}s · GIRO {telemetry.airSpinDeg}°
+                {telemetry.airFlipDeg >= 30 ? ` · FLIP ${telemetry.airFlipDeg}°` : ''}
                 {telemetry.currentGrab !== 'none' ? ` · ${telemetry.currentGrab.toUpperCase()}` : ''}
               </span>
+            </div>
+          )}
+
+          {telemetry.comboMultiplier > 1 && !telemetry.crashed && (
+            <div
+              className="alpen-badge"
+              style={{
+                background: 'rgba(15, 23, 42, 0.86)',
+                borderColor: telemetry.comboMultiplier >= 4 ? '#f59e0b' : '#38bdf8',
+                color: '#f8fafc',
+                padding: '5px 12px',
+                flexDirection: 'column',
+                alignItems: 'stretch',
+                gap: 4,
+                minWidth: 168,
+              }}
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.7rem', fontWeight: 700 }}>
+                <span style={{ color: telemetry.comboMultiplier >= 4 ? '#fbbf24' : '#7dd3fc' }}>
+                  COMBO {telemetry.comboMultiplier}x
+                </span>
+                <span>+{telemetry.comboPoints.toLocaleString('pt-BR')}</span>
+              </div>
+              <div style={{ height: 3, borderRadius: 99, background: 'rgba(255,255,255,0.14)', overflow: 'hidden' }}>
+                <div
+                  style={{
+                    height: '100%',
+                    width: `${Math.round(telemetry.comboTimerRatio * 100)}%`,
+                    background: telemetry.comboMultiplier >= 4 ? '#f59e0b' : '#38bdf8',
+                  }}
+                />
+              </div>
             </div>
           )}
 
@@ -202,6 +268,12 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
         {/* Right Controls + Live Competition Rankings */}
         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 8 }}>
           <div className="hud-interactive" style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+            {telemetry.gamepadConnected && (
+              <span className="alpen-badge" title="Gamepad Analógico Conectado" style={{ color: '#34d399', borderColor: 'rgba(52, 211, 153, 0.45)' }}>
+                <Gamepad2 size={13} />
+                <span>PAD</span>
+              </span>
+            )}
             {showFps && (
               <span className="alpen-badge" style={{ color: telemetry.fps >= 45 ? '#34d399' : '#fbbf24' }}>
                 {telemetry.fps} FPS
@@ -271,7 +343,7 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
               padding: '6px 14px',
               display: 'flex',
               alignItems: 'center',
-              gap: 12,
+              gap: 10,
               borderRadius: 999,
             }}
           >
@@ -286,6 +358,14 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
             <span className="mono" style={{ fontSize: '0.78rem', color: '#7dd3fc' }}>
               +{telemetry.honorEarnedRun} HP
             </span>
+            {telemetry.comboMultiplier > 1 && (
+              <>
+                <span style={{ opacity: 0.25 }}>|</span>
+                <span className="mono" style={{ fontSize: '0.78rem', fontWeight: 800, color: '#fbbf24' }}>
+                  {telemetry.comboMultiplier}x
+                </span>
+              </>
+            )}
             <span style={{ opacity: 0.25 }}>|</span>
             <span className="mono" style={{ fontSize: '0.82rem', fontWeight: 700 }}>
               {telemetry.totalScore.toLocaleString('pt-BR')} PTS
@@ -319,10 +399,36 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
               </div>
             </div>
 
-            <div>
-              <div className="mono" style={{ fontSize: '0.62rem', color: 'var(--text-muted)' }}>INCL. / G</div>
-              <div className="mono" style={{ fontSize: '1.05rem', fontWeight: 600 }}>
-                {Math.abs(telemetry.leanDeg)}° · {telemetry.gForce.toFixed(1)}G
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+              {(() => {
+                const clampedLean = Math.max(-55, Math.min(55, telemetry.leanDeg));
+                const theta = (Math.PI * 0.5) - (clampedLean / 55) * (Math.PI * 0.44);
+                const dotX = 19 + Math.cos(theta) * 14;
+                const dotY = 19 - Math.sin(theta) * 14;
+                const highG = telemetry.gForce >= 1.5;
+                return (
+                  <svg width="38" height="22" viewBox="0 0 38 22" aria-hidden="true">
+                    <path
+                      d="M 5 19 A 14 14 0 0 1 33 19"
+                      fill="none"
+                      stroke="rgba(148, 163, 184, 0.32)"
+                      strokeWidth="2.5"
+                      strokeLinecap="round"
+                    />
+                    <circle
+                      cx={dotX}
+                      cy={dotY}
+                      r="3.4"
+                      fill={highG ? '#f59e0b' : '#38bdf8'}
+                    />
+                  </svg>
+                );
+              })()}
+              <div>
+                <div className="mono" style={{ fontSize: '0.62rem', color: 'var(--text-muted)' }}>INCL. / G</div>
+                <div className="mono" style={{ fontSize: '1.05rem', fontWeight: 600, color: telemetry.gForce >= 1.5 ? '#fbbf24' : '#f8fafc' }}>
+                  {Math.abs(telemetry.leanDeg)}° · {telemetry.gForce.toFixed(1)}G
+                </div>
               </div>
             </div>
 
@@ -335,7 +441,25 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
           </div>
 
           <div className="alpen-panel" style={{ padding: '8px 14px', textAlign: 'right' }}>
-            <div className="mono" style={{ fontSize: '0.62rem', color: 'var(--text-muted)' }}>PONTUAÇÃO</div>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: 6 }}>
+              {telemetry.comboMultiplier > 1 && (
+                <span
+                  className="mono"
+                  style={{
+                    fontSize: '0.64rem',
+                    fontWeight: 800,
+                    padding: '1px 6px',
+                    borderRadius: 99,
+                    background: 'rgba(245, 158, 11, 0.22)',
+                    color: '#fbbf24',
+                    border: '1px solid rgba(245, 158, 11, 0.5)',
+                  }}
+                >
+                  COMBO {telemetry.comboMultiplier}x
+                </span>
+              )}
+              <span className="mono" style={{ fontSize: '0.62rem', color: 'var(--text-muted)' }}>PONTUAÇÃO</span>
+            </div>
             <div className="mono" style={{ fontSize: '1.35rem', fontWeight: 700 }}>
               {telemetry.totalScore.toLocaleString('pt-BR')}
             </div>

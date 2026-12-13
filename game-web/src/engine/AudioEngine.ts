@@ -13,6 +13,17 @@ export class AudioEngine {
   private sfxBus: GainNode | null = null;
   private ambienceBus: GainNode | null = null;
   private carveFilter: BiquadFilterNode | null = null;
+  private noiseBuffer: AudioBuffer | null = null;
+
+  // Procedural continuous foley loops (high-speed wind rush + metallic rail grind)
+  private windSource: AudioBufferSourceNode | null = null;
+  private windFilter: BiquadFilterNode | null = null;
+  private windGain: GainNode | null = null;
+
+  private grindSource: AudioBufferSourceNode | null = null;
+  private grindFilter: BiquadFilterNode | null = null;
+  private grindGain: GainNode | null = null;
+
   private tracks = new Map<string, LoopTrack>();
   private initialized = false;
   private settings: AudioSettings = {
@@ -22,10 +33,29 @@ export class AudioEngine {
     muted: false,
   };
 
+  private createPinkNoiseBuffer(ctx: AudioContext): AudioBuffer {
+    const len = ctx.sampleRate * 2;
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    let b0 = 0;
+    let b1 = 0;
+    let b2 = 0;
+    for (let i = 0; i < len; i++) {
+      const white = Math.random() * 2 - 1;
+      b0 = 0.99765 * b0 + white * 0.099046;
+      b1 = 0.963 * b1 + white * 0.2965164;
+      b2 = 0.57 * b2 + white * 1.0526913;
+      data[i] = Math.max(-1, Math.min(1, (b0 + b1 + b2 + white * 0.1848) * 0.16));
+    }
+    return buf;
+  }
+
   async unlockAndStart(settings: AudioSettings): Promise<void> {
     this.settings = { ...settings };
     if (!this.ctx) {
-      const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       if (!AudioCtx) return;
       this.ctx = new AudioCtx();
       this.masterGain = this.ctx.createGain();
@@ -39,6 +69,38 @@ export class AudioEngine {
       this.sfxBus.connect(this.masterGain);
       this.ambienceBus.connect(this.masterGain);
       this.masterGain.connect(this.ctx.destination);
+
+      this.noiseBuffer = this.createPinkNoiseBuffer(this.ctx);
+
+      // High-speed alpine wind rush channel
+      this.windFilter = this.ctx.createBiquadFilter();
+      this.windFilter.type = 'bandpass';
+      this.windFilter.frequency.value = 520;
+      this.windFilter.Q.value = 0.8;
+      this.windGain = this.ctx.createGain();
+      this.windGain.gain.value = 0;
+      this.windSource = this.ctx.createBufferSource();
+      this.windSource.buffer = this.noiseBuffer;
+      this.windSource.loop = true;
+      this.windSource.connect(this.windFilter);
+      this.windFilter.connect(this.windGain);
+      this.windGain.connect(this.sfxBus);
+      this.windSource.start(0);
+
+      // Metallic steel rail grind channel
+      this.grindFilter = this.ctx.createBiquadFilter();
+      this.grindFilter.type = 'bandpass';
+      this.grindFilter.frequency.value = 2400;
+      this.grindFilter.Q.value = 6.5;
+      this.grindGain = this.ctx.createGain();
+      this.grindGain.gain.value = 0;
+      this.grindSource = this.ctx.createBufferSource();
+      this.grindSource.buffer = this.noiseBuffer;
+      this.grindSource.loop = true;
+      this.grindSource.connect(this.grindFilter);
+      this.grindFilter.connect(this.grindGain);
+      this.grindGain.connect(this.sfxBus);
+      this.grindSource.start(0);
     }
 
     if (this.ctx.state === 'suspended') {
@@ -110,9 +172,10 @@ export class AudioEngine {
     active: boolean;
     paused: boolean;
     speedKmh: number;
-    edgeIntensity: number; // 0..1
+    edgeIntensity: number;
     braking: boolean;
     airborne: boolean;
+    grinding?: boolean;
     inResortZone: boolean;
   }): void {
     if (!this.ctx || !this.initialized) return;
@@ -122,31 +185,33 @@ export class AudioEngine {
       for (const tr of this.tracks.values()) {
         tr.gain.gain.setTargetAtTime(0, t, 0.12);
       }
+      this.windGain?.gain.setTargetAtTime(0, t, 0.12);
+      this.grindGain?.gain.setTargetAtTime(0, t, 0.08);
       return;
     }
 
-    const speedNorm = Math.min(1, params.speedKmh / 115);
-    const onSnow = params.airborne ? 0 : 1;
+    const speedNorm = Math.min(1, params.speedKmh / 120);
+    const onSnow = params.airborne || params.grinding ? 0 : 1;
 
-    // Snow glide slow: present from 5 km/h to ~55 km/h
     const glideGain =
       onSnow *
       Math.max(0, Math.min(1, params.speedKmh / 14)) *
       (1 - Math.max(0, (params.speedKmh - 42) / 55)) *
       0.55;
 
-    // Carve fast: grows with speed + edge lean
     const carveGain =
       onSnow *
       Math.max(0, (params.speedKmh - 24) / 80) *
       (0.32 + 0.68 * params.edgeIntensity) *
       0.72;
 
-    // Spray brake: strong when braking or hard skid
-    const brakeIntensity = params.braking ? Math.min(1, params.speedKmh / 35) : params.edgeIntensity > 0.72 ? 0.32 : 0;
+    const brakeIntensity = params.braking
+      ? Math.min(1, params.speedKmh / 35)
+      : params.edgeIntensity > 0.72
+        ? 0.32
+        : 0;
     const sprayGain = onSnow * brakeIntensity * 0.75;
 
-    // Ambience layers
     const liftGain = params.inResortZone ? 0.34 : 0.14;
     const crowdGain = params.inResortZone ? 0.25 : 0.07;
 
@@ -159,6 +224,23 @@ export class AudioEngine {
     if (this.carveFilter) {
       const cutoff = 650 + speedNorm * 3200 + params.edgeIntensity * 1400;
       this.carveFilter.frequency.setTargetAtTime(cutoff, t, 0.08);
+    }
+
+    // Wind rush scales smoothly above 42 km/h & rises pitch during flight/tuck
+    if (this.windGain && this.windFilter) {
+      const windLevel = Math.max(0, (params.speedKmh - 40) / 95) * (params.airborne ? 0.42 : 0.26);
+      this.windGain.gain.setTargetAtTime(Math.min(0.45, windLevel), t, 0.09);
+      this.windFilter.frequency.setTargetAtTime(
+        340 + speedNorm * 1400 + (params.airborne ? 480 : 0),
+        t,
+        0.1
+      );
+    }
+
+    // Metallic rail grind shimmer
+    if (this.grindGain && this.grindFilter) {
+      this.grindGain.gain.setTargetAtTime(params.grinding ? 0.38 : 0, t, 0.04);
+      this.grindFilter.frequency.setTargetAtTime(2100 + speedNorm * 1600, t, 0.06);
     }
   }
 
@@ -173,9 +255,86 @@ export class AudioEngine {
     }
   }
 
+  playFoley(
+    kind: 'land' | 'crash' | 'grind-lock' | 'bear-growl' | 'combo',
+    intensity = 1.0
+  ): void {
+    if (!this.ctx || !this.sfxBus || this.settings.muted) return;
+    try {
+      const now = this.ctx.currentTime;
+      if ((kind === 'land' || kind === 'crash') && this.noiseBuffer) {
+        const src = this.ctx.createBufferSource();
+        src.buffer = this.noiseBuffer;
+        const filter = this.ctx.createBiquadFilter();
+        filter.type = 'lowpass';
+        filter.frequency.setValueAtTime(kind === 'crash' ? 620 : 420, now);
+        filter.frequency.exponentialRampToValueAtTime(95, now + (kind === 'crash' ? 0.38 : 0.18));
+
+        const g = this.ctx.createGain();
+        const peak = (kind === 'crash' ? 0.45 : 0.24) * Math.max(0.3, Math.min(1.2, intensity));
+        g.gain.setValueAtTime(peak, now);
+        g.gain.exponentialRampToValueAtTime(0.001, now + (kind === 'crash' ? 0.42 : 0.2));
+
+        src.connect(filter);
+        filter.connect(g);
+        g.connect(this.sfxBus);
+        src.start(now);
+        src.stop(now + (kind === 'crash' ? 0.44 : 0.22));
+      } else if (kind === 'grind-lock') {
+        const osc = this.ctx.createOscillator();
+        const g = this.ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(920, now);
+        osc.frequency.exponentialRampToValueAtTime(1480, now + 0.055);
+        g.gain.setValueAtTime(0.16, now);
+        g.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+        osc.connect(g);
+        g.connect(this.sfxBus);
+        osc.start(now);
+        osc.stop(now + 0.1);
+      } else if (kind === 'bear-growl') {
+        const osc = this.ctx.createOscillator();
+        const filter = this.ctx.createBiquadFilter();
+        const g = this.ctx.createGain();
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(86, now);
+        osc.frequency.linearRampToValueAtTime(58, now + 0.45);
+        filter.type = 'lowpass';
+        filter.frequency.value = 240;
+        g.gain.setValueAtTime(0.01, now);
+        g.gain.linearRampToValueAtTime(0.22, now + 0.07);
+        g.gain.exponentialRampToValueAtTime(0.001, now + 0.48);
+        osc.connect(filter);
+        filter.connect(g);
+        g.connect(this.sfxBus);
+        osc.start(now);
+        osc.stop(now + 0.5);
+      } else if (kind === 'combo') {
+        const osc = this.ctx.createOscillator();
+        const g = this.ctx.createGain();
+        osc.type = 'sine';
+        const baseHz = 440 + Math.min(6, intensity) * 70;
+        osc.frequency.setValueAtTime(baseHz, now);
+        osc.frequency.exponentialRampToValueAtTime(baseHz * 1.25, now + 0.12);
+        g.gain.setValueAtTime(0.12, now);
+        g.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+        osc.connect(g);
+        g.connect(this.sfxBus);
+        osc.start(now);
+        osc.stop(now + 0.2);
+      }
+    } catch {
+      // Ignore foley errors
+    }
+  }
+
   playToneFeedback(kind: 'gate' | 'honor' | 'crash' | 'warning'): void {
     if (!this.ctx || !this.sfxBus || this.settings.muted) return;
     try {
+      if (kind === 'crash') {
+        this.playFoley('crash', 1.0);
+        return;
+      }
       const now = this.ctx.currentTime;
       const osc = this.ctx.createOscillator();
       const gain = this.ctx.createGain();
@@ -206,14 +365,6 @@ export class AudioEngine {
         gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
         osc.start(now);
         osc.stop(now + 0.19);
-      } else {
-        osc.type = 'sawtooth';
-        osc.frequency.setValueAtTime(125, now);
-        osc.frequency.exponentialRampToValueAtTime(38, now + 0.32);
-        gain.gain.setValueAtTime(0.24, now);
-        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.35);
-        osc.start(now);
-        osc.stop(now + 0.36);
       }
     } catch {
       // Ignore oscillator errors
@@ -227,6 +378,12 @@ export class AudioEngine {
       } catch {
         // Ignore
       }
+    }
+    try {
+      this.windSource?.stop();
+      this.grindSource?.stop();
+    } catch {
+      // Ignore
     }
     this.tracks.clear();
     if (this.ctx) {

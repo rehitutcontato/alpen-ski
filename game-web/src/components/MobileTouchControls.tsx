@@ -58,14 +58,36 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = React.mem
   onInput,
   onToggleCamera,
 }) => {
+  const [padSteer, setPadSteer] = React.useState(0);
+  const padPointerId = React.useRef<number | null>(null);
+  const padRef = React.useRef<HTMLDivElement | null>(null);
+
   if (!visible) return null;
 
   const setGrab = (g: GrabType) => onInput({ grab: g });
 
+  const updateSteerFromClientX = (clientX: number) => {
+    const el = padRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    const rel = (clientX - (rect.left + rect.width * 0.5)) / Math.max(1, rect.width * 0.42);
+    const val = Math.max(-1, Math.min(1, Number(rel.toFixed(2))));
+    setPadSteer(val);
+    onInput({ steer: val });
+  };
+
+  const releasePad = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (padPointerId.current === e.pointerId) {
+      padPointerId.current = null;
+      setPadSteer(0);
+      onInput({ steer: 0 });
+    }
+  };
+
   return (
     <div className="touch-layer">
-      {/* Left Thumb: Carve Left/Right + Push/Brake */}
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+      {/* Left Thumb: Analog Carve Touch Pad + Push/Brake */}
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
         <div style={{ display: 'flex', gap: 6 }}>
           <button
             className="touch-btn touch-btn-action"
@@ -88,29 +110,38 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = React.mem
           </button>
         </div>
 
-        <div style={{ display: 'flex', gap: 8 }}>
-          <button
-            className="touch-btn touch-btn-steer"
-            onPointerDown={() => onInput({ steer: -1 })}
-            onPointerUp={() => onInput({ steer: 0 })}
-            onPointerCancel={() => onInput({ steer: 0 })}
-            onPointerLeave={() => onInput({ steer: 0 })}
-          >
-            ◀
-          </button>
-          <button
-            className="touch-btn touch-btn-steer"
-            onPointerDown={() => onInput({ steer: 1 })}
-            onPointerUp={() => onInput({ steer: 0 })}
-            onPointerCancel={() => onInput({ steer: 0 })}
-            onPointerLeave={() => onInput({ steer: 0 })}
-          >
-            ▶
-          </button>
+        <div
+          ref={padRef}
+          className="carve-pad"
+          aria-label="Controle analógico de curva"
+          onPointerDown={(e) => {
+            padPointerId.current = e.pointerId;
+            try {
+              e.currentTarget.setPointerCapture(e.pointerId);
+            } catch {
+              // ignore capture error
+            }
+            updateSteerFromClientX(e.clientX);
+          }}
+          onPointerMove={(e) => {
+            if (padPointerId.current === e.pointerId) {
+              updateSteerFromClientX(e.clientX);
+            }
+          }}
+          onPointerUp={releasePad}
+          onPointerCancel={releasePad}
+        >
+          <span className="carve-pad-arrow">◀</span>
+          <span className="carve-pad-label">CARVE</span>
+          <span className="carve-pad-arrow">▶</span>
+          <div
+            className="carve-pad-thumb"
+            style={{ transform: `translateX(${padSteer * 44}px)` }}
+          />
         </div>
       </div>
 
-      {/* Right Thumb: Ollie/Jump, Tuck, Manobra, Spin Q/E, Grabs 1/2/3, Cam */}
+      {/* Right Thumb: Ollie/Jump, Tuck, Manobra, Spin Q/E, Flip F/B, Grabs 1/2/3, Cam */}
       <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 6 }}>
         <div style={{ display: 'flex', gap: 6 }}>
           <button
@@ -131,6 +162,24 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = React.mem
           </button>
           {airborne && (
             <>
+              <button
+                className="touch-btn touch-btn-mini"
+                style={{ borderColor: 'rgba(56,189,248,0.65)', color: '#bae6fd' }}
+                onPointerDown={() => onInput({ flip: 1 })}
+                onPointerUp={() => onInput({ flip: 0 })}
+                onPointerCancel={() => onInput({ flip: 0 })}
+              >
+                FLIP F
+              </button>
+              <button
+                className="touch-btn touch-btn-mini"
+                style={{ borderColor: 'rgba(56,189,248,0.65)', color: '#bae6fd' }}
+                onPointerDown={() => onInput({ flip: -1 })}
+                onPointerUp={() => onInput({ flip: 0 })}
+                onPointerCancel={() => onInput({ flip: 0 })}
+              >
+                FLIP B
+              </button>
               <button
                 className="touch-btn touch-btn-mini"
                 style={{ borderColor: 'rgba(245,158,11,0.55)' }}

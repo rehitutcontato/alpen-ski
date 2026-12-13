@@ -406,7 +406,7 @@ function createMountainRingGeometry(
 
 function createMountainMaterial(
   hazeMixDefault: number,
-  detailTex: THREE.DataTexture
+  detailTex: THREE.Texture
 ): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     fog: false,
@@ -586,6 +586,90 @@ function createCloudSeaMaterial(cloudTex: THREE.DataTexture): THREE.ShaderMateri
   });
 }
 
+function createGodRaysGeometry(): THREE.BufferGeometry {
+  const positions: number[] = [];
+  const uvs: number[] = [];
+  const indices: number[] = [];
+  const rays = [
+    { x: -18, y: 12, z: -26, w: 12, h: 110, rotZ: -0.26, rotY: 0.18 },
+    { x: -6, y: 18, z: -30, w: 15, h: 128, rotZ: -0.22, rotY: 0.06 },
+    { x: 9, y: 20, z: -34, w: 14, h: 132, rotZ: -0.18, rotY: -0.08 },
+    { x: 22, y: 14, z: -28, w: 11, h: 115, rotZ: -0.14, rotY: -0.22 },
+    { x: -28, y: 8, z: -24, w: 10, h: 98, rotZ: -0.30, rotY: 0.25 },
+  ];
+
+  const mat = new THREE.Matrix4();
+  const q = new THREE.Quaternion();
+  const e = new THREE.Euler();
+  const p = new THREE.Vector3();
+  const sc = new THREE.Vector3();
+
+  rays.forEach((r, idx) => {
+    const plane = new THREE.PlaneGeometry(r.w, r.h, 1, 1);
+    e.set(0.18, r.rotY, r.rotZ);
+    q.setFromEuler(e);
+    p.set(r.x, r.y, r.z);
+    sc.set(1, 1, 1);
+    mat.compose(p, q, sc);
+    plane.applyMatrix4(mat);
+
+    const posAttr = plane.getAttribute('position') as THREE.BufferAttribute;
+    const uvAttr = plane.getAttribute('uv') as THREE.BufferAttribute;
+    const baseVert = idx * 4;
+    for (let v = 0; v < 4; v++) {
+      positions.push(posAttr.getX(v), posAttr.getY(v), posAttr.getZ(v));
+      uvs.push(uvAttr.getX(v), uvAttr.getY(v));
+    }
+    const idxArr = plane.getIndex()!;
+    for (let k = 0; k < idxArr.count; k++) {
+      indices.push(baseVert + idxArr.getX(k));
+    }
+    plane.dispose();
+  });
+
+  const merged = new THREE.BufferGeometry();
+  merged.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  merged.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  merged.setIndex(indices);
+  return merged;
+}
+
+function createGodRaysMaterial(): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    blending: THREE.AdditiveBlending,
+    fog: false,
+    uniforms: {
+      uTime: { value: 0 },
+      uRayColor: { value: new THREE.Color(0xfff1d6) },
+      uOpacity: { value: 0.085 },
+    },
+    vertexShader: /* glsl */ `
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform float uTime;
+      uniform vec3 uRayColor;
+      uniform float uOpacity;
+      varying vec2 vUv;
+      void main() {
+        float sideFade = pow(max(0.0001, sin(vUv.x * 3.14159265)), 1.6);
+        float verticalFade = smoothstep(0.02, 0.35, vUv.y) * smoothstep(1.0, 0.32, vUv.y);
+        float shimmer = 0.78 + 0.22 * sin(vUv.x * 9.0 + uTime * 0.45);
+        float a = sideFade * verticalFade * shimmer * uOpacity;
+        if (a < 0.002) discard;
+        gl_FragColor = vec4(uRayColor, a);
+      }
+    `,
+  });
+}
+
 export class AlpineSkyAndVista {
   private scene: THREE.Scene;
   private root = new THREE.Group();
@@ -604,6 +688,10 @@ export class AlpineSkyAndVista {
 
   private cloudSeaMesh: THREE.Mesh;
   private cloudSeaMat: THREE.ShaderMaterial;
+
+  private godRaysMesh: THREE.Mesh;
+  private godRaysMat: THREE.ShaderMaterial;
+  private allowGodRays = false;
 
   private currentTime: TimeOfDay = 'dia';
   private currentWeather: WeatherType = 'sol';
@@ -644,25 +732,85 @@ export class AlpineSkyAndVista {
     this.cloudSeaMesh.renderOrder = 5;
     this.cloudSeaMesh.frustumCulled = false;
 
+    const raysGeo = createGodRaysGeometry();
+    this.godRaysMat = createGodRaysMaterial();
+    this.godRaysMesh = new THREE.Mesh(raysGeo, this.godRaysMat);
+    this.godRaysMesh.renderOrder = 6;
+    this.godRaysMesh.frustumCulled = false;
+    this.godRaysMesh.visible = false;
+
     this.root.add(
       this.skyMesh,
       this.farMassifMesh,
       this.midMassifMesh,
       this.valleyFloorMesh,
-      this.cloudSeaMesh
+      this.cloudSeaMesh,
+      this.godRaysMesh
     );
     this.scene.add(this.root);
     this.applyGraphics(preset);
   }
 
+  /**
+   * Builds a lightweight Alpine Sky + Snow Bounce mini-scene for PMREMGenerator IBL baking.
+   */
+  bakeSkyEnvironment(pmrem: THREE.PMREMGenerator): THREE.WebGLRenderTarget {
+    const iblScene = new THREE.Scene();
+    const domeGeo = new THREE.SphereGeometry(60, 24, 16);
+    const domeMesh = new THREE.Mesh(domeGeo, this.skyMat);
+    const snowDiscGeo = new THREE.CircleGeometry(55, 24);
+    snowDiscGeo.rotateX(-Math.PI / 2);
+    const p = PALETTES[this.currentTime];
+    const snowBounceMat = new THREE.MeshBasicMaterial({
+      color: p.mtnSnow,
+      side: THREE.DoubleSide,
+    });
+    const snowDisc = new THREE.Mesh(snowDiscGeo, snowBounceMat);
+    snowDisc.position.y = -4;
+    iblScene.add(domeMesh, snowDisc);
+
+    const rt = pmrem.fromScene(iblScene, 0.035);
+    domeGeo.dispose();
+    snowDiscGeo.dispose();
+    snowBounceMat.dispose();
+    return rt;
+  }
+
+  setVisible(visible: boolean): void {
+    this.root.visible = visible;
+  }
+
+  setGodRaysPassVisible(visible: boolean): void {
+    const canShow =
+      visible &&
+      this.allowGodRays &&
+      this.currentWeather !== 'nevasca' &&
+      (this.currentTime === 'dia' || this.currentTime === 'entardecer');
+    this.godRaysMesh.visible = canShow;
+  }
+
+  applyTextures(texSuite: AlpenTextureSuite): void {
+    this.skyMat.uniforms.uCloudTex.value = texSuite.cloudNoiseTex;
+    this.cloudSeaMat.uniforms.uCloudTex.value = texSuite.cloudNoiseTex;
+    this.midMassifMat.uniforms.uDetailTex.value = texSuite.snowDetailTex;
+    this.farMassifMat.uniforms.uDetailTex.value = texSuite.snowDetailTex;
+  }
+
   applyGraphics(preset: GraphicsPreset): void {
     const cfg = GRAPHICS_PRESETS[preset];
-    const detailMode = preset === 'ultra' || preset === 'alto' ? 2.0 : preset === 'medio' ? 1.0 : 0.0;
+    const detailMode =
+      preset === 'ultra4k' || preset === 'ultra'
+        ? 2.0
+        : preset === 'alto' || preset === 'medio'
+          ? 1.0
+          : 0.0;
     this.midMassifMat.uniforms.uDetailMode.value = detailMode;
     this.farMassifMat.uniforms.uDetailMode.value = detailMode;
     this.skyMat.uniforms.uSkyDetail.value = detailMode;
     this.cloudSeaMesh.visible = cfg.enableCloudSea;
     this.valleyFloorMesh.visible = preset !== 'potato';
+    this.allowGodRays = cfg.enableGodRays;
+    this.setGodRaysPassVisible(true);
   }
 
   applyAtmosphere(time: TimeOfDay, weather: WeatherType, sunDir: THREE.Vector3): void {
@@ -711,11 +859,18 @@ export class AlpineSkyAndVista {
     this.cloudSeaMat.uniforms.uDarkColor.value.setHex(p.cloudSeaDark);
     this.cloudSeaMat.uniforms.uBrightColor.value.setHex(p.cloudSeaBright);
     this.cloudSeaMat.uniforms.uAlpha.value = isBlizzard ? p.cloudSeaAlpha * 0.62 : p.cloudSeaAlpha;
+
+    this.godRaysMat.uniforms.uRayColor.value.setHex(
+      time === 'entardecer' ? 0xffb36b : 0xfff5db
+    );
+    this.godRaysMat.uniforms.uOpacity.value = time === 'entardecer' ? 0.11 : 0.065;
+    this.setGodRaysPassVisible(true);
   }
 
   update(_dt: number, elapsedSec: number, playerPos: THREE.Vector3): void {
     this.skyMat.uniforms.uTime.value = elapsedSec;
     this.cloudSeaMat.uniforms.uTime.value = elapsedSec;
+    this.godRaysMat.uniforms.uTime.value = elapsedSec;
 
     this.skyMesh.position.copy(playerPos);
 
@@ -727,9 +882,9 @@ export class AlpineSkyAndVista {
     this.farMassifMesh.position.set(px * 0.98, py - 36, pz);
     this.valleyFloorMesh.position.set(px * 0.94, py - 285, pz);
     this.cloudSeaMesh.position.set(px * 0.94, py - 220, pz);
-
-    void this.currentTime;
-    void this.currentWeather;
+    if (this.godRaysMesh.visible) {
+      this.godRaysMesh.position.set(px - 22, py + 32, pz - 62);
+    }
   }
 
   dispose(): void {
@@ -743,6 +898,8 @@ export class AlpineSkyAndVista {
     this.valleyFloorMat.dispose();
     this.cloudSeaMesh.geometry.dispose();
     this.cloudSeaMat.dispose();
+    this.godRaysMesh.geometry.dispose();
+    this.godRaysMat.dispose();
     this.scene.remove(this.root);
   }
 }

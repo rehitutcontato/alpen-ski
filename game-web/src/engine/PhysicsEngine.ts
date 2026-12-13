@@ -6,7 +6,7 @@ import {
   InputState,
   RunConfig,
 } from '../types/game';
-import { ProceduralWorld, SurfaceType } from './ProceduralWorld';
+import { ProceduralWorld, SurfaceType, WorldJibFeature } from './ProceduralWorld';
 
 const GRAVITY = 9.81;
 const RIDER_MASS = 76;
@@ -24,8 +24,17 @@ export interface PhysicsState {
   airtimeSec: number;
   airSpinAccumRad: number;
   airBodyYawOffset: number;
+  airFlipAccumRad: number;
+  airBodyPitchOffset: number;
   activeGrab: GrabType;
   grabsInJump: Set<GrabType>;
+  grinding: boolean;
+  activeJibId: number | null;
+  grindLabel: string;
+  grindTimeSec: number;
+  grindStyleDeg: number;
+  justLockedGrind: boolean;
+  justExitedGrind: { label: string; points: number; honor: number } | null;
   braking: boolean;
   tucking: boolean;
   surface: SurfaceType;
@@ -43,6 +52,9 @@ export class PhysicsEngine {
   private equipment: EquipmentItem;
   private apparel: ApparelItem;
   private runConfig: RunConfig;
+  private activeJib: WorldJibFeature | null = null;
+  private grindCooldown = 0;
+
   private tmpNormal = new THREE.Vector3();
   private tmpForward = new THREE.Vector3();
   private tmpTanFwd = new THREE.Vector3();
@@ -62,7 +74,9 @@ export class PhysicsEngine {
     const startX = world.getPisteCenterX(0);
     const startY = world.getLocalHeight(startX, 0);
     const startNormal = world.getSlopeNormal(startX, 0, new THREE.Vector3());
-    const startSlopeDeg = THREE.MathUtils.radToDeg(Math.acos(THREE.MathUtils.clamp(startNormal.y, 0.2, 1)));
+    const startSlopeDeg = THREE.MathUtils.radToDeg(
+      Math.acos(THREE.MathUtils.clamp(startNormal.y, 0.2, 1))
+    );
 
     this.state = {
       pos: new THREE.Vector3(startX, startY, 0),
@@ -77,8 +91,17 @@ export class PhysicsEngine {
       airtimeSec: 0,
       airSpinAccumRad: 0,
       airBodyYawOffset: 0,
+      airFlipAccumRad: 0,
+      airBodyPitchOffset: 0,
       activeGrab: 'none',
       grabsInJump: new Set(),
+      grinding: false,
+      activeJibId: null,
+      grindLabel: '',
+      grindTimeSec: 0,
+      grindStyleDeg: 0,
+      justLockedGrind: false,
+      justExitedGrind: null,
       braking: false,
       tucking: false,
       surface: 'groomed',
@@ -101,6 +124,9 @@ export class PhysicsEngine {
     const startX = world.getPisteCenterX(-world.getOriginZ());
     const startY = world.getLocalHeight(startX, 0);
     world.getSlopeNormal(startX, 0, this.state.slopeNormal);
+    this.activeJib = null;
+    this.grindCooldown = 0;
+
     this.state.pos.set(startX, startY, 0);
     this.state.vel.set(0, 0, -5.5);
     this.state.headingYaw = 0;
@@ -110,8 +136,17 @@ export class PhysicsEngine {
     this.state.airtimeSec = 0;
     this.state.airSpinAccumRad = 0;
     this.state.airBodyYawOffset = 0;
+    this.state.airFlipAccumRad = 0;
+    this.state.airBodyPitchOffset = 0;
     this.state.activeGrab = 'none';
     this.state.grabsInJump.clear();
+    this.state.grinding = false;
+    this.state.activeJibId = null;
+    this.state.grindLabel = '';
+    this.state.grindTimeSec = 0;
+    this.state.grindStyleDeg = 0;
+    this.state.justLockedGrind = false;
+    this.state.justExitedGrind = null;
     this.state.justLandedImpact = 0;
     this.state.crashed = false;
     this.state.crashReason = null;
@@ -122,16 +157,109 @@ export class PhysicsEngine {
   triggerCrash(reason: string): void {
     if (this.state.crashed) return;
     this.state.crashed = true;
+    this.state.grinding = false;
+    this.activeJib = null;
     this.state.crashReason = reason;
     this.state.trauma = 1.0;
     this.state.vel.multiplyScalar(0.18);
   }
 
+  private trySnapOntoJib(world: ProceduralWorld): boolean {
+    if (this.grindCooldown > 0) return false;
+    const s = this.state;
+    const absZ = s.pos.z + world.getOriginZ();
+    const jibs = world.getJibFeatures();
+
+    for (let i = 0; i < jibs.length; i++) {
+      const jib = jibs[i];
+      if (absZ > jib.startAbsZ + 0.35 || absZ < jib.endAbsZ + 0.45) continue;
+      const sample = world.sampleJibCenterAndHeight(jib, absZ);
+      const dx = Math.abs(s.pos.x - sample.x);
+      if (dx > jib.halfWidth + 0.65) continue;
+
+      const dy = s.pos.y - sample.localY;
+      if (dy >= -0.6 && dy <= 1.25 && s.vel.y <= 4.2) {
+        // Check if mid-flip is wildly inverted onto a rail
+        const wrappedPitch = Math.abs(
+          THREE.MathUtils.radToDeg(
+            Math.atan2(Math.sin(s.airBodyPitchOffset), Math.cos(s.airBodyPitchOffset))
+          )
+        );
+        if (s.airborne && wrappedPitch > 105) {
+          this.triggerCrash('Bateu invertido no rail durante o flip!');
+          return false;
+        }
+
+        // Lock onto jib!
+        this.activeJib = jib;
+        s.grinding = true;
+        s.activeJibId = jib.id;
+        s.grindTimeSec = 0;
+        s.grindStyleDeg = 0;
+        s.grindLabel = `${jib.label} · 50-50`;
+        s.justLockedGrind = true;
+        s.airborne = false;
+        s.airtimeSec = 0;
+        s.airBodyYawOffset = 0;
+        s.airBodyPitchOffset = 0;
+        s.activeGrab = 'none';
+        s.pos.y = sample.localY + 0.04;
+        s.vel.y = 0;
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private finishGrind(popOllie: boolean): void {
+    const s = this.state;
+    const jib = this.activeJib;
+    const dur = s.grindTimeSec;
+    const styleBonus = Math.abs(s.grindStyleDeg) > 40 ? 'BOARDSLIDE' : s.tucking ? 'NOSEPRESS' : '50-50';
+    const jibName = jib ? jib.label : 'RAIL';
+
+    if (dur >= 0.14) {
+      const pts = Math.round((180 + dur * 420) * (1 + (this.apparel.perk.trickScoreBonus ?? 0)));
+      const honor = Math.max(30, Math.round(pts * 0.2));
+      s.justExitedGrind = {
+        label: `${jibName} ${styleBonus}`,
+        points: pts,
+        honor,
+      };
+    }
+
+    this.activeJib = null;
+    this.grindCooldown = 0.25;
+    s.grinding = false;
+    s.activeJibId = null;
+    s.grindLabel = '';
+    s.grindTimeSec = 0;
+    s.grindStyleDeg = 0;
+
+    if (popOllie) {
+      s.vel.y = 7.4 * this.equipment.stats.ollieBoost;
+      s.airborne = true;
+      s.airtimeSec = 0.01;
+      s.airSpinAccumRad = 0;
+      s.airFlipAccumRad = 0;
+      s.airBodyYawOffset = 0;
+      s.airBodyPitchOffset = 0;
+      s.grabsInJump.clear();
+    } else {
+      s.vel.y = Math.max(s.vel.y, 2.6);
+      s.airborne = true;
+      s.airtimeSec = 0.01;
+    }
+  }
+
   step(dt: number, input: InputState, world: ProceduralWorld): void {
     const s = this.state;
     s.lastLandedTrick = null;
+    s.justLockedGrind = false;
+    s.justExitedGrind = null;
     s.trauma = Math.max(0, s.trauma - dt * 1.45);
     s.justLandedImpact = Math.max(0, s.justLandedImpact - dt * 3.8);
+    if (this.grindCooldown > 0) this.grindCooldown = Math.max(0, this.grindCooldown - dt);
 
     if (s.crashed) {
       s.vel.multiplyScalar(Math.max(0, 1 - dt * 4.5));
@@ -150,17 +278,76 @@ export class PhysicsEngine {
     }
 
     const clampedDt = Math.min(dt, 0.04);
+
+    // 0. Active Rail / Box / Rainbow / Log Grinding state
+    if (s.grinding && this.activeJib) {
+      const jib = this.activeJib;
+      s.grindTimeSec += clampedDt;
+      s.tucking = input.tuck;
+      s.braking = false;
+
+      const targetSpeed = Math.max(15.0, Math.hypot(s.vel.x, s.vel.z));
+      const jibDx = jib.endX - jib.startX;
+      const jibDz = jib.endAbsZ - jib.startAbsZ;
+      const jibDy = jib.endRawY - jib.startRawY;
+      const jibLen3D = Math.hypot(jibDx, jibDy, jibDz) || 1;
+      s.vel.set(
+        (jibDx / jibLen3D) * targetSpeed,
+        (jibDy / jibLen3D) * targetSpeed,
+        (jibDz / jibLen3D) * targetSpeed
+      );
+      s.headingYaw = Math.atan2(-jibDx, -jibDz);
+      s.pos.addScaledVector(s.vel, clampedDt);
+
+      const nextAbsZ = s.pos.z + world.getOriginZ();
+      if (nextAbsZ < jib.endAbsZ) {
+        this.finishGrind(false);
+      } else if (input.jumpPressed) {
+        this.finishGrind(true);
+      } else {
+        const sample = world.sampleJibCenterAndHeight(jib, nextAbsZ);
+        s.pos.x = THREE.MathUtils.lerp(
+          s.pos.x,
+          sample.x + input.steer * (jib.halfWidth * 0.45),
+          1 - Math.exp(-clampedDt * 14)
+        );
+        s.pos.y = sample.localY + 0.04;
+
+        let targetStyleDeg = 0;
+        if (Math.abs(input.steer) > 0.25 || Math.abs(input.spin) > 0.25) {
+          targetStyleDeg = (input.steer !== 0 ? -Math.sign(input.steer) : Math.sign(input.spin)) * 78;
+        }
+        s.grindStyleDeg = THREE.MathUtils.lerp(
+          s.grindStyleDeg,
+          targetStyleDeg,
+          1 - Math.exp(-clampedDt * 12)
+        );
+        const styleName =
+          Math.abs(s.grindStyleDeg) > 40
+            ? 'BOARDSLIDE'
+            : s.tucking
+              ? 'NOSEPRESS'
+              : '50-50';
+        s.grindLabel = `${jib.label} · ${styleName}`;
+        s.leanAngle = THREE.MathUtils.lerp(s.leanAngle, input.steer * 0.25, 0.2);
+      }
+
+      s.speedMs = Math.hypot(s.vel.x, s.vel.z);
+      s.speedKmh = s.speedMs * 3.6;
+      const curAbsZ = s.pos.z + world.getOriginZ();
+      s.distanceM = Math.max(s.distanceM, -curAbsZ);
+      return;
+    }
+
     const groundY = world.getLocalHeight(s.pos.x, s.pos.z);
     const normal = world.getSlopeNormal(s.pos.x, s.pos.z, this.tmpNormal);
     s.slopeNormal.copy(normal);
     s.surface = world.getSurfaceAt(s.pos.x, s.pos.z);
 
-    // Slope steepness angle
     const cosSlope = Math.min(1, Math.max(0.2, normal.y));
     const slopeRad = Math.acos(cosSlope);
     s.slopeDeg = THREE.MathUtils.radToDeg(slopeRad);
 
-    // Check airborne status
     const heightAboveGround = s.pos.y - groundY;
     const wasAirborne = s.airborne;
     if (!s.airborne && heightAboveGround > 0.35 && s.vel.y > 0.5) {
@@ -170,90 +357,82 @@ export class PhysicsEngine {
       this.handleLanding(world);
     }
 
-    // Hoverboard cushion hover height offset
     const isHover = this.equipment.category === 'hover';
 
     if (!s.airborne) {
-      // GROUNDED ALPINE CARVING PHYSICS
       s.airtimeSec = 0;
       s.activeGrab = 'none';
       s.tucking = input.tuck && !input.brake;
       s.braking = input.brake;
 
-      // Target lean angle (phi) from steering input
-      const maxLeanRad = THREE.MathUtils.degToRad(50);
-      const targetLean = -input.steer * maxLeanRad * (input.brake ? 0.65 : 1.0);
-      s.leanAngle = THREE.MathUtils.lerp(s.leanAngle, targetLean, 1 - Math.exp(-clampedDt * 9.5));
+      const maxLeanRad = THREE.MathUtils.degToRad(52);
+      const targetLean = -input.steer * maxLeanRad * (input.brake ? 0.68 : 1.0);
+      s.leanAngle = THREE.MathUtils.lerp(
+        s.leanAngle,
+        targetLean,
+        1 - Math.exp(-clampedDt * 10.0)
+      );
 
-      // Horizontal speed along heading
       const horizSpeed = Math.hypot(s.vel.x, s.vel.z);
-
-      // Ideal Carving Radius: R = R_sc * cos(phi)
-      const phi = Math.min(1.1, Math.abs(s.leanAngle));
+      const phi = Math.min(1.12, Math.abs(s.leanAngle));
       const rSc = this.equipment.stats.carveRadiusM;
-      const carveRadius = Math.max(4.6, rSc * Math.cos(phi));
+      const carveRadius = Math.max(4.4, rSc * Math.cos(phi));
 
       let gripMult = this.equipment.stats.edgeGrip;
       if (s.surface === 'ice') gripMult *= 0.62;
       if (s.surface === 'powder') gripMult *= 0.78 * Math.min(1.2, this.equipment.stats.powderFloat);
-      if (s.braking) gripMult *= 0.72;
+      if (s.braking || input.drift) gripMult *= 0.74;
 
       const steerRate =
-        Math.abs(input.steer) > 0.03 && horizSpeed > 1.2
-          ? (-input.steer * (horizSpeed / carveRadius) * Math.min(1.25, gripMult))
+        Math.abs(input.steer) > 0.025 && horizSpeed > 1.2
+          ? -input.steer * (horizSpeed / carveRadius) * Math.min(1.32, gripMult)
           : 0;
 
       s.headingYaw += steerRate * clampedDt;
-      // Keep rider facing predominantly downhill (-82 deg .. +82 deg)
-      s.headingYaw = THREE.MathUtils.clamp(s.headingYaw, -1.42, 1.42);
+      s.headingYaw = THREE.MathUtils.clamp(s.headingYaw, -1.5, 1.5);
 
-      // Centripetal lateral G-force: F_c / m = v^2 / R
       const latAccel = Math.abs(input.steer) > 0.05 ? (horizSpeed * horizSpeed) / carveRadius : 0;
       const gLat = (latAccel / GRAVITY) * Math.min(1, gripMult);
       s.gForce = THREE.MathUtils.lerp(s.gForce, Math.sqrt(1 + gLat * gLat), 0.25);
 
-      // Forward unit vector in world XZ
       this.tmpForward.set(-Math.sin(s.headingYaw), 0, -Math.cos(s.headingYaw)).normalize();
-      // Project forward vector onto terrain slope tangent
       const tangentForward = this.tmpTanFwd
         .copy(this.tmpForward)
         .addScaledVector(normal, -this.tmpForward.dot(normal))
         .normalize();
 
-      // Gravity along slope tangent
       this.tmpGravVec.set(0, -GRAVITY, 0);
       const gravTangent = this.tmpGravTan
         .copy(this.tmpGravVec)
         .addScaledVector(normal, -this.tmpGravVec.dot(normal));
       const gravAlongHeading = gravTangent.dot(tangentForward);
 
-      // Normal force magnitude
       const fn = RIDER_MASS * GRAVITY * cosSlope;
 
-      // Snow friction coefficient mu(v, edge, surface)
-      let mu = 0.022;
+      let mu = 0.021;
       if (s.surface === 'ice') mu = 0.011;
       if (s.surface === 'powder') {
         mu = isHover ? 0.016 : 0.062 / Math.max(0.7, this.equipment.stats.powderFloat);
       }
       if (this.runConfig.weather === 'nevasca') mu += 0.008;
       if (s.braking) {
-        // Snowplow / Hockey-Stop high dynamic braking
         mu += 0.28 + Math.abs(input.steer) * 0.22;
       }
 
-      // Aerodynamic drag: 0.5 * rho * Cd * A * v^2
       const areaTuck = s.tucking ? 0.31 : 0.62;
       const aeroMod =
         this.equipment.stats.aeroDragFactor * (1 - (this.apparel.perk.aeroBonus ?? 0));
       const dragForce = 0.5 * 1.225 * 0.72 * areaTuck * aeroMod * horizSpeed * horizSpeed;
 
-      // Top speed soft governor matching gear tier
       const topSpeedMs = (this.equipment.stats.topSpeed / 3.6) * (s.tucking ? 1.12 : 1.0);
-      const speedCapDrag = horizSpeed > topSpeedMs ? (horizSpeed - topSpeedMs) * 1.8 * RIDER_MASS : 0;
+      const speedCapDrag =
+        horizSpeed > topSpeedMs ? (horizSpeed - topSpeedMs) * 1.8 * RIDER_MASS : 0;
 
       const frictionForce = mu * fn;
-      const pushAccel = input.push && horizSpeed < 13.5 ? 6.2 : 0;
+      // Extra skating / pole-push thrust on uphill climbs (gravAlongHeading < 0) so climbs never stall!
+      const uphillAssist = gravAlongHeading < -0.15;
+      const pushCap = uphillAssist ? 19.0 : 14.5;
+      const pushAccel = input.push && horizSpeed < pushCap ? (uphillAssist ? 10.6 : 6.6) : 0;
 
       let forwardSpeed = s.vel.dot(tangentForward);
       const netAccel =
@@ -263,75 +442,95 @@ export class PhysicsEngine {
 
       forwardSpeed = Math.max(0, forwardSpeed + netAccel * clampedDt);
 
-      // Blend velocity smoothly onto ski/board track (carving rails vs drift on ice/brake)
-      const trackLock = s.braking || s.surface === 'ice' ? 4.5 : 10.5 * Math.min(1.3, gripMult);
+      const trackLock =
+        s.braking || input.drift || s.surface === 'ice'
+          ? 4.6
+          : 11.2 * Math.min(1.35, gripMult);
       const targetVel = this.tmpTargetVel.copy(tangentForward).multiplyScalar(forwardSpeed);
       s.vel.lerp(targetVel, 1 - Math.exp(-clampedDt * trackLock));
 
-      // Ollie / Jump impulse
       if (input.jumpPressed) {
         const kickerBonus = s.vel.y > 1.5 ? s.vel.y * 0.45 : 0;
-        s.vel.y = Math.max(s.vel.y, 0) + (6.4 + kickerBonus) * this.equipment.stats.ollieBoost;
+        s.vel.y = Math.max(s.vel.y, 0) + (6.6 + kickerBonus) * this.equipment.stats.ollieBoost;
         s.airborne = true;
         s.airtimeSec = 0.01;
         s.airSpinAccumRad = 0;
+        s.airFlipAccumRad = 0;
         s.airBodyYawOffset = 0;
+        s.airBodyPitchOffset = 0;
         s.grabsInJump.clear();
       }
 
-      // Advance position and snap/launch from ground
       s.pos.addScaledVector(s.vel, clampedDt);
-      const nextGroundY = world.getLocalHeight(s.pos.x, s.pos.z);
+      if (!this.trySnapOntoJib(world)) {
+        const nextGroundY = world.getLocalHeight(s.pos.x, s.pos.z);
 
-      // Launch naturally off steep kicker lips if going fast
-      if (!s.airborne && s.pos.y - nextGroundY > 0.42 && s.vel.y > 2.2) {
-        s.airborne = true;
-        s.airtimeSec = 0.01;
-        s.airSpinAccumRad = 0;
-        s.airBodyYawOffset = 0;
-        s.grabsInJump.clear();
-      } else if (!s.airborne) {
-        s.pos.y = nextGroundY + (isHover ? 0.14 : 0);
+        if (!s.airborne && s.pos.y - nextGroundY > 0.42 && s.vel.y > 2.1) {
+          s.airborne = true;
+          s.airtimeSec = 0.01;
+          s.airSpinAccumRad = 0;
+          s.airFlipAccumRad = 0;
+          s.airBodyYawOffset = 0;
+          s.airBodyPitchOffset = 0;
+          s.grabsInJump.clear();
+        } else if (!s.airborne) {
+          s.pos.y = nextGroundY + (isHover ? 0.14 : 0);
+        }
       }
     } else {
-      // AIRBORNE PHYSICS & TRICKS
+      // AIRBORNE PHYSICS & TRICKS (Spin Q/E + Front/Backflip W/S + Grabs 1/2/3)
       s.airtimeSec += clampedDt;
       s.tucking = false;
       s.braking = false;
       s.gForce = THREE.MathUtils.lerp(s.gForce, 0.15, 0.2);
 
-      // Gravity + mild air drag
       s.vel.y -= GRAVITY * clampedDt;
       s.vel.x *= 1 - clampedDt * 0.05;
       s.vel.z *= 1 - clampedDt * 0.05;
 
       // Spin control Q/E
       if (Math.abs(input.spin) > 0.05) {
-        const spinDelta = input.spin * 4.9 * this.equipment.stats.airSpinRate * clampedDt;
+        const spinDelta = input.spin * 5.0 * this.equipment.stats.airSpinRate * clampedDt;
         s.airSpinAccumRad += Math.abs(spinDelta);
         s.airBodyYawOffset += spinDelta;
       } else if (Math.abs(input.steer) > 0.05) {
-        // Subtle air-steer alignment
-        const steerAlign = -input.steer * 1.4 * clampedDt;
+        const steerAlign = -input.steer * 1.45 * clampedDt;
         s.airBodyYawOffset += steerAlign;
       }
 
-      // Grab state (1/2/3)
+      // Flip control (W/Up = Frontflip +1 -> pitch forward/negative X; S/Down = Backflip -1 -> pitch back/positive X)
+      if (Math.abs(input.flip) > 0.05) {
+        const flipDelta = -input.flip * 5.35 * this.equipment.stats.airSpinRate * clampedDt;
+        s.airFlipAccumRad += Math.abs(flipDelta);
+        s.airBodyPitchOffset += flipDelta;
+      } else {
+        // Gentle auto-level assist when close to upright
+        const wrappedPitch = Math.atan2(
+          Math.sin(s.airBodyPitchOffset),
+          Math.cos(s.airBodyPitchOffset)
+        );
+        if (Math.abs(wrappedPitch) < THREE.MathUtils.degToRad(36)) {
+          s.airBodyPitchOffset -= wrappedPitch * Math.min(1, clampedDt * 4.5);
+        }
+      }
+
       s.activeGrab = input.grab;
       if (input.grab !== 'none') {
         s.grabsInJump.add(input.grab);
       }
 
       s.pos.addScaledVector(s.vel, clampedDt);
-      const nextGroundY = world.getLocalHeight(s.pos.x, s.pos.z);
-      if (s.pos.y <= nextGroundY + 0.06 && s.vel.y <= 0) {
-        s.pos.y = nextGroundY;
-        s.airborne = false;
-        this.handleLanding(world);
+      if (!this.trySnapOntoJib(world)) {
+        const nextGroundY = world.getLocalHeight(s.pos.x, s.pos.z);
+        if (s.pos.y <= nextGroundY + 0.06 && s.vel.y <= 0) {
+          s.pos.y = nextGroundY;
+          s.airborne = false;
+          this.handleLanding(world);
+        }
       }
     }
 
-    // Keep rider inside mountain valley walls (-110m .. +110m from piste center)
+    // Keep rider inside mountain valley walls
     const absZ = s.pos.z + world.getOriginZ();
     const pisteCenter = world.getPisteCenterX(absZ);
     const maxOffset = 95;
@@ -348,11 +547,10 @@ export class PhysicsEngine {
     s.distanceM = Math.max(s.distanceM, -absZ);
 
     // Check Crevasse ("Vala Enorme")
-    if (!s.airborne && s.surface === 'crevasse') {
+    if (!s.airborne && !s.grinding && s.surface === 'crevasse') {
       if (s.speedKmh < 58 && !isHover) {
         this.triggerCrash('Caiu na Vala Enorme (Glacier Crevasse) sem velocidade ou salto!');
       } else {
-        // High-speed / Hover launches cleanly across!
         s.vel.y = Math.max(s.vel.y, 4.8);
         s.airborne = true;
       }
@@ -364,37 +562,59 @@ export class PhysicsEngine {
   private handleLanding(world: ProceduralWorld): void {
     const s = this.state;
     const normal = world.getSlopeNormal(s.pos.x, s.pos.z, this.tmpNormal);
-    // Project velocity onto landing slope so downhill speed carries smoothly
     const intoGround = s.vel.dot(normal);
     if (intoGround < 0) {
       s.vel.addScaledVector(normal, -intoGround);
     }
 
-    // Check landing yaw alignment (mod 2*PI)
-    const wrapped = Math.atan2(Math.sin(s.airBodyYawOffset), Math.cos(s.airBodyYawOffset));
-    const misalignDeg = Math.abs(THREE.MathUtils.radToDeg(wrapped));
+    const wrappedYaw = Math.atan2(Math.sin(s.airBodyYawOffset), Math.cos(s.airBodyYawOffset));
+    const misalignYawDeg = Math.abs(THREE.MathUtils.radToDeg(wrappedYaw));
 
-    if (s.airtimeSec > 0.35 && misalignDeg > 58) {
-      this.triggerCrash(`Pouso desalinhado (${Math.round(misalignDeg)}°) — Wipeout no impacto!`);
+    const wrappedPitch = Math.atan2(Math.sin(s.airBodyPitchOffset), Math.cos(s.airBodyPitchOffset));
+    const misalignPitchDeg = Math.abs(THREE.MathUtils.radToDeg(wrappedPitch));
+
+    if (s.airtimeSec > 0.35 && (misalignYawDeg > 60 || misalignPitchDeg > 64)) {
+      const reason =
+        misalignPitchDeg > 64
+          ? `Pouso de cabeça no flip (${Math.round(misalignPitchDeg)}°) — Wipeout!`
+          : `Pouso desalinhado (${Math.round(misalignYawDeg)}°) — Wipeout no impacto!`;
+      this.triggerCrash(reason);
       s.airBodyYawOffset = 0;
+      s.airBodyPitchOffset = 0;
       s.airSpinAccumRad = 0;
+      s.airFlipAccumRad = 0;
       s.activeGrab = 'none';
       return;
     }
 
-    // Score clean tricks!
     const spinDeg = THREE.MathUtils.radToDeg(s.airSpinAccumRad);
     const fullSpins = Math.floor((spinDeg + 45) / 180) * 180;
+    const flipDeg = THREE.MathUtils.radToDeg(s.airFlipAccumRad);
+    const fullFlips = Math.floor((flipDeg + 55) / 360);
     const grabs = Array.from(s.grabsInJump).filter((g) => g !== 'none');
 
     s.justLandedImpact = Math.min(1, 0.28 + s.airtimeSec * 0.55);
 
-    if (fullSpins >= 180 || grabs.length > 0 || s.airtimeSec > 0.85) {
+    if (fullSpins >= 180 || fullFlips >= 1 || grabs.length > 0 || s.airtimeSec > 0.85) {
       const grabNames = grabs.map((g) => g.toUpperCase()).join('+');
-      const spinLabel = fullSpins >= 180 ? `${fullSpins}°` : 'BIG AIR';
-      const label = grabNames ? `${grabNames} ${spinLabel}` : spinLabel;
+      const flipName =
+        fullFlips >= 2
+          ? `${fullFlips}x FLIP`
+          : fullFlips === 1
+            ? s.airBodyPitchOffset < 0
+              ? 'FRONTFLIP'
+              : 'BACKFLIP'
+            : '';
+      const spinLabel = fullSpins >= 180 ? `${fullSpins}°` : '';
+      const parts = [grabNames, flipName, spinLabel].filter(Boolean);
+      const label = parts.length > 0 ? parts.join(' ') : 'BIG AIR';
 
-      const basePts = 140 + fullSpins * 1.4 + grabs.length * 220 + Math.round(s.airtimeSec * 90);
+      const basePts =
+        140 +
+        fullSpins * 1.45 +
+        fullFlips * 360 +
+        grabs.length * 220 +
+        Math.round(s.airtimeSec * 90);
       const bonus = 1 + (this.apparel.perk.trickScoreBonus ?? 0);
       const points = Math.round(basePts * bonus);
       const honor = Math.max(25, Math.round(points * 0.18));
@@ -404,7 +624,9 @@ export class PhysicsEngine {
     }
 
     s.airBodyYawOffset = 0;
+    s.airBodyPitchOffset = 0;
     s.airSpinAccumRad = 0;
+    s.airFlipAccumRad = 0;
     s.activeGrab = 'none';
     s.grabsInJump.clear();
   }

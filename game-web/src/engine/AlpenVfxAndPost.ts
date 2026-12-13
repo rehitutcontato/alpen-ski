@@ -1,11 +1,42 @@
 import * as THREE from 'three';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
+import { EquipmentCategory } from '../types/game';
 
 /**
- * Shared procedural texture suite + NaN-safe optical post-processing pass.
- * Zero external fetches; designed to bake once at startup and share across
- * terrain shaders, forest grounding AO, powder plumes, and snowfall streaks.
+ * Shared procedural texture suite (CPU fast fallback + 1024px GPU PBR baker),
+ * brand topsheet generator, DepthTexture soft-particle GLSL helpers,
+ * and NaN-safe optical post-processing pass.
  */
+
+export interface DepthSharedUniforms {
+  tDepth: { value: THREE.Texture | null };
+  uResolution: { value: THREE.Vector2 };
+  uCameraNear: { value: number };
+  uCameraFar: { value: number };
+  uHasDepth: { value: number };
+}
+
+export const DEPTH_FADE_GLSL = /* glsl */ `
+uniform sampler2D tDepth;
+uniform vec2 uResolution;
+uniform float uCameraNear;
+uniform float uCameraFar;
+uniform float uHasDepth;
+
+float alpenLinearizeDepth(float zVal) {
+  float ndc = zVal * 2.0 - 1.0;
+  return (2.0 * uCameraNear * uCameraFar) /
+         max(0.0001, uCameraFar + uCameraNear - ndc * (uCameraFar - uCameraNear));
+}
+
+float alpenSceneDepthDiff() {
+  if (uHasDepth < 0.5) return 99.0;
+  vec2 screenUv = gl_FragCoord.xy / max(uResolution, vec2(1.0));
+  float sceneZ = alpenLinearizeDepth(texture2D(tDepth, clamp(screenUv, 0.001, 0.999)).r);
+  float fragZ = alpenLinearizeDepth(gl_FragCoord.z);
+  return max(0.0, sceneZ - fragZ);
+}
+`;
 
 function hash2(ix: number, iy: number, seed: number): number {
   let n = (ix * 374761393 + iy * 668265263 + seed * 1442695041) | 0;
@@ -90,7 +121,8 @@ function finalizeDataTexture(
   data: Uint8Array,
   size: number,
   wrap: THREE.Wrapping,
-  mipmaps = true
+  mipmaps = true,
+  anisotropy = 1
 ): THREE.DataTexture {
   const tex = new THREE.DataTexture(data, size, size, THREE.RGBAFormat);
   tex.wrapS = wrap;
@@ -98,18 +130,19 @@ function finalizeDataTexture(
   tex.magFilter = THREE.LinearFilter;
   tex.minFilter = mipmaps ? THREE.LinearMipmapLinearFilter : THREE.LinearFilter;
   tex.generateMipmaps = mipmaps;
+  tex.anisotropy = anisotropy;
   tex.needsUpdate = true;
   return tex;
 }
 
 /**
- * Seamless 4-channel terrain detail atlas:
+ * Seamless 4-channel terrain detail atlas (CPU fast baker for <=256px tiers):
  *  R = fine snow crystal micro-grain
  *  G = anisotropic wind-drift sastrugi snow waves
  *  B = Voronoi + FBM granite cliff strata & fractures
  *  A = sparse crisp diamond micro-sparkle mask
  */
-export function createSnowDetailTexture(size = 256): THREE.DataTexture {
+export function createSnowDetailTexture(size = 256, anisotropy = 1): THREE.DataTexture {
   const data = new Uint8Array(size * size * 4);
   for (let y = 0; y < size; y += 1) {
     const v = y / size;
@@ -118,22 +151,18 @@ export function createSnowDetailTexture(size = 256): THREE.DataTexture {
       const wx = periodicFbm(u, v, 4, 4, 3, 19) - 0.5;
       const wy = periodicFbm(u, v, 4, 4, 3, 43) - 0.5;
 
-      // R: fine snow crystal grain
       const rGrain = periodicFbm(u + wx * 0.14, v + wy * 0.14, 10, 10, 4, 71);
-
-      // G: wind-sculpted sastrugi waves (anisotropic across wind axis)
       const driftWarp = periodicFbm(u, v, 3, 6, 3, 109) - 0.5;
       const gSastrugi = periodicFbm(u + driftWarp * 0.28, v + wy * 0.12, 3, 12, 4, 149);
 
-      // B: granite rock strata + fractured cracks
       const vor = periodicVoronoiRidge(u + wx * 0.12, v + wy * 0.12, 7, 7, 211);
       const strata = periodicFbm(u + wx * 0.1, v * 1.4, 4, 16, 4, 263);
       const bGranite = Math.max(0, Math.min(1, vor * 0.56 + strata * 0.44));
 
-      // A: crisp diamond crystal sparkle points
       const spRaw = hash2(x, y, 509);
       const neighbor = hash2((x + 1) % size, (y + 3) % size, 773);
-      const aSparkle = spRaw > 0.94 ? Math.min(1, (spRaw - 0.94) / 0.06) * (0.45 + neighbor * 0.55) : 0;
+      const aSparkle =
+        spRaw > 0.94 ? Math.min(1, (spRaw - 0.94) / 0.06) * (0.45 + neighbor * 0.55) : 0;
 
       const idx = (y * size + x) * 4;
       data[idx] = Math.round(rGrain * 255);
@@ -142,15 +171,261 @@ export function createSnowDetailTexture(size = 256): THREE.DataTexture {
       data[idx + 3] = Math.round(aSparkle * 255);
     }
   }
-  return finalizeDataTexture(data, size, THREE.RepeatWrapping, true);
+  return finalizeDataTexture(data, size, THREE.RepeatWrapping, true, anisotropy);
 }
 
 /**
- * Multi-lobe directional top-lit volumetric powder puff texture:
- *  R = top-lit directional shading (0.36 + (0.5 - ny * 0.48) * 0.5 + fineFbm * 0.38)
- *  G = coarse billow FBM
- *  B = fine erosion mask
- *  A = multi-lobe volumetric cloudlet alpha
+ * Tangent-space normal map derived from a DataTexture height field (CPU fallback for <=256px).
+ */
+export function createSnowNormalFromDetail(
+  detailTex: THREE.DataTexture,
+  anisotropy = 1
+): THREE.DataTexture {
+  const src = detailTex.image.data as Uint8Array;
+  const size = detailTex.image.width;
+  const out = new Uint8Array(size * size * 4);
+  const strength = 2.6;
+
+  for (let y = 0; y < size; y += 1) {
+    const ym = (y - 1 + size) % size;
+    const yp = (y + 1) % size;
+    for (let x = 0; x < size; x += 1) {
+      const xm = (x - 1 + size) % size;
+      const xp = (x + 1) % size;
+
+      const sampleH = (px: number, py: number) => {
+        const i = (py * size + px) * 4;
+        return (src[i] * 0.45 + src[i + 1] * 0.55) / 255;
+      };
+
+      const dX = (sampleH(xp, y) - sampleH(xm, y)) * strength;
+      const dY = (sampleH(x, yp) - sampleH(x, ym)) * strength;
+      const nx = -dX;
+      const ny = -dY;
+      const nz = 1.0;
+      const len = Math.hypot(nx, ny, nz) || 1;
+
+      const idx = (y * size + x) * 4;
+      out[idx] = Math.round(((nx / len) * 0.5 + 0.5) * 255);
+      out[idx + 1] = Math.round(((ny / len) * 0.5 + 0.5) * 255);
+      out[idx + 2] = Math.round(((nz / len) * 0.5 + 0.5) * 255);
+      out[idx + 3] = 255;
+    }
+  }
+
+  return finalizeDataTexture(out, size, THREE.RepeatWrapping, true, anisotropy);
+}
+
+const GPU_BAKE_VERT = /* glsl */ `
+  varying vec2 vUv;
+  void main() {
+    vUv = uv;
+    gl_Position = vec4(position.xy, 0.0, 1.0);
+  }
+`;
+
+const GPU_NOISE_LIB = /* glsl */ `
+  float gHash(vec2 p, float seed) {
+    vec3 p3 = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973) + seed * 0.137);
+    p3 += dot(p3, p3.yzx + 33.33);
+    return fract((p3.x + p3.y) * p3.z);
+  }
+
+  float pNoise(vec2 uv, vec2 period, float seed) {
+    vec2 p = uv * period;
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    vec2 u = f * f * (3.0 - 2.0 * f);
+    vec2 i0 = mod(i, period);
+    vec2 i1 = mod(i + vec2(1.0), period);
+    float a = gHash(i0, seed);
+    float b = gHash(vec2(i1.x, i0.y), seed);
+    float c = gHash(vec2(i0.x, i1.y), seed);
+    float d = gHash(i1, seed);
+    return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+  }
+
+  float pFbm(vec2 uv, vec2 basePer, float seed) {
+    float sum = 0.0;
+    float amp = 0.5;
+    float norm = 0.0;
+    vec2 per = basePer;
+    for (int o = 0; o < 5; o++) {
+      sum += amp * pNoise(uv, per, seed + float(o) * 19.0);
+      norm += amp;
+      amp *= 0.5;
+      per *= 2.0;
+    }
+    return sum / max(0.0001, norm);
+  }
+
+  float pVoronoiRidge(vec2 uv, vec2 per, float seed) {
+    vec2 p = uv * per;
+    vec2 i = floor(p);
+    float d1 = 10.0;
+    float d2 = 10.0;
+    for (int oy = -1; oy <= 1; oy++) {
+      for (int ox = -1; ox <= 1; ox++) {
+        vec2 cell = i + vec2(float(ox), float(oy));
+        vec2 wCell = mod(mod(cell, per) + per, per);
+        vec2 rnd = vec2(gHash(wCell, seed), gHash(wCell, seed + 17.0));
+        float dist = length(cell + rnd - p);
+        if (dist < d1) {
+          d2 = d1;
+          d1 = dist;
+        } else if (dist < d2) {
+          d2 = dist;
+        }
+      }
+    }
+    return clamp(1.0 - (d2 - d1) * 2.4, 0.0, 1.0);
+  }
+
+  vec4 evalSnowDetail(vec2 uv, float texSize) {
+    float wx = pFbm(uv, vec2(4.0), 19.0) - 0.5;
+    float wy = pFbm(uv, vec2(4.0), 43.0) - 0.5;
+    vec2 wUv = uv + vec2(wx, wy) * 0.14;
+
+    float rGrain = pFbm(wUv, vec2(12.0), 71.0);
+    float driftWarp = pFbm(uv, vec2(4.0, 8.0), 109.0) - 0.5;
+    float gSastrugi = pFbm(uv + vec2(driftWarp * 0.24, wy * 0.10), vec2(4.0, 14.0), 149.0);
+
+    float vor = pVoronoiRidge(uv + vec2(wx, wy) * 0.11, vec2(8.0), 211.0);
+    float strata = pFbm(vec2(uv.x + wx * 0.09, uv.y * 1.0), vec2(4.0, 16.0), 263.0);
+    float bGranite = clamp(vor * 0.56 + strata * 0.44, 0.0, 1.0);
+
+    vec2 pxCell = floor(uv * texSize);
+    float spRaw = gHash(mod(pxCell, texSize), 509.0);
+    float neighbor = gHash(mod(pxCell + vec2(1.0, 3.0), texSize), 773.0);
+    float aSparkle = spRaw > 0.945 ? min(1.0, (spRaw - 0.945) / 0.055) * (0.45 + neighbor * 0.55) : 0.0;
+
+    return vec4(rGrain, gSastrugi, bGranite, aSparkle);
+  }
+`;
+
+export interface GpuBakedSnowTextures {
+  detailTex: THREE.Texture;
+  normalTex: THREE.Texture;
+  dispose: () => void;
+}
+
+/**
+ * Bakes seamless 1024px (or 512px) snowDetailTex + tangent-space snowNormalTex directly on GPU in <3ms!
+ */
+export function bakeSnowDetailTexturesGpu(
+  renderer: THREE.WebGLRenderer,
+  size: 512 | 1024,
+  anisotropy: number
+): GpuBakedSnowTextures | null {
+  try {
+    const rtOpts: THREE.RenderTargetOptions = {
+      type: THREE.UnsignedByteType,
+      wrapS: THREE.RepeatWrapping,
+      wrapT: THREE.RepeatWrapping,
+      minFilter: THREE.LinearMipmapLinearFilter,
+      magFilter: THREE.LinearFilter,
+      generateMipmaps: true,
+      depthBuffer: false,
+      stencilBuffer: false,
+    };
+    const detailRt = new THREE.WebGLRenderTarget(size, size, rtOpts);
+    const normalRt = new THREE.WebGLRenderTarget(size, size, rtOpts);
+
+    const orthoCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+    const quadGeo = new THREE.PlaneGeometry(2, 2);
+
+    const detailMat = new THREE.ShaderMaterial({
+      depthTest: false,
+      depthWrite: false,
+      fog: false,
+      toneMapped: false,
+      uniforms: { uTexSize: { value: size } },
+      vertexShader: GPU_BAKE_VERT,
+      fragmentShader: /* glsl */ `
+        uniform float uTexSize;
+        varying vec2 vUv;
+        ${GPU_NOISE_LIB}
+        void main() {
+          gl_FragColor = evalSnowDetail(vUv, uTexSize);
+        }
+      `,
+    });
+
+    const normalMat = new THREE.ShaderMaterial({
+      depthTest: false,
+      depthWrite: false,
+      fog: false,
+      toneMapped: false,
+      uniforms: { uTexSize: { value: size } },
+      vertexShader: GPU_BAKE_VERT,
+      fragmentShader: /* glsl */ `
+        uniform float uTexSize;
+        varying vec2 vUv;
+        ${GPU_NOISE_LIB}
+        float evalH(vec2 uv) {
+          vec4 d = evalSnowDetail(uv, uTexSize);
+          return d.r * 0.42 + d.g * 0.58;
+        }
+        void main() {
+          float stepUv = 1.0 / max(128.0, uTexSize);
+          float hL = evalH(vUv - vec2(stepUv, 0.0));
+          float hR = evalH(vUv + vec2(stepUv, 0.0));
+          float hD = evalH(vUv - vec2(0.0, stepUv));
+          float hU = evalH(vUv + vec2(0.0, stepUv));
+          float strength = 3.2;
+          vec3 n = normalize(vec3((hL - hR) * strength, (hD - hU) * strength, 1.0) + vec3(1e-5));
+          gl_FragColor = vec4(n * 0.5 + 0.5, 1.0);
+        }
+      `,
+    });
+
+    const bakeScene = new THREE.Scene();
+    const quad = new THREE.Mesh(quadGeo, detailMat);
+    bakeScene.add(quad);
+
+    const prevTarget = renderer.getRenderTarget();
+    const prevTone = renderer.toneMapping;
+    const prevAutoClear = renderer.autoClear;
+    renderer.toneMapping = THREE.NoToneMapping;
+    renderer.autoClear = true;
+
+    renderer.setRenderTarget(detailRt);
+    renderer.clear();
+    renderer.render(bakeScene, orthoCam);
+
+    quad.material = normalMat;
+    renderer.setRenderTarget(normalRt);
+    renderer.clear();
+    renderer.render(bakeScene, orthoCam);
+
+    renderer.setRenderTarget(prevTarget);
+    renderer.toneMapping = prevTone;
+    renderer.autoClear = prevAutoClear;
+
+    quadGeo.dispose();
+    detailMat.dispose();
+    normalMat.dispose();
+
+    const maxAniso = renderer.capabilities.getMaxAnisotropy();
+    const effAniso = Math.max(1, Math.min(anisotropy, maxAniso));
+    detailRt.texture.anisotropy = effAniso;
+    normalRt.texture.anisotropy = effAniso;
+
+    return {
+      detailTex: detailRt.texture,
+      normalTex: normalRt.texture,
+      dispose() {
+        detailRt.dispose();
+        normalRt.dispose();
+      },
+    };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Multi-lobe directional top-lit volumetric powder puff texture
  */
 export function createPowderPuffTexture(size = 192): THREE.DataTexture {
   const data = new Uint8Array(size * size * 4);
@@ -181,7 +456,10 @@ export function createPowderPuffTexture(size = 192): THREE.DataTexture {
         if (vLobe > lobeMax) lobeMax = vLobe;
       }
 
-      const alpha = Math.max(0, Math.min(1, lobeMax * 1.15 + (coarse - 0.5) * 0.42 + (fine - 0.5) * 0.18));
+      const alpha = Math.max(
+        0,
+        Math.min(1, lobeMax * 1.15 + (coarse - 0.5) * 0.42 + (fine - 0.5) * 0.18)
+      );
       const topLit = Math.max(
         0,
         Math.min(1, 0.36 + (0.5 - ny * 0.48) * 0.5 + (fine - 0.5) * 0.38)
@@ -198,7 +476,7 @@ export function createPowderPuffTexture(size = 192): THREE.DataTexture {
 }
 
 /**
- * 4-point concave diamond star glint + bright frost core for flying ice crystals & glowing eyes.
+ * 4-point concave diamond star glint + bright frost core
  */
 export function createIceGlintTexture(size = 128): THREE.DataTexture {
   const data = new Uint8Array(size * size * 4);
@@ -254,10 +532,6 @@ export function createContactShadowTexture(size = 128): THREE.DataTexture {
 
 /**
  * Seamless tileable FBM noise texture for sky cirrus clouds, Milky Way rifts, and cloud sea.
- *  R = coarse smooth cloud FBM
- *  G = medium detail FBM
- *  B = warped ridge blend
- *  A = 255
  */
 export function createCloudNoiseTexture(size = 128): THREE.DataTexture {
   const data = new Uint8Array(size * size * 4);
@@ -281,50 +555,366 @@ export function createCloudNoiseTexture(size = 128): THREE.DataTexture {
   return finalizeDataTexture(data, size, THREE.RepeatWrapping, true);
 }
 
+function createChaletWoodTexture(size = 256, anisotropy = 1): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    ctx.fillStyle = '#5c361f';
+    ctx.fillRect(0, 0, size, size);
+    const planks = 8;
+    const plankH = size / planks;
+    for (let p = 0; p < planks; p++) {
+      const y0 = p * plankH;
+      const shade = ((p * 37) % 18) - 9;
+      ctx.fillStyle = `rgb(${88 + shade}, ${52 + Math.round(shade * 0.6)}, ${30 + Math.round(shade * 0.4)})`;
+      ctx.fillRect(0, y0, size, plankH - 2);
+      ctx.fillStyle = 'rgba(20, 10, 4, 0.55)';
+      ctx.fillRect(0, y0 + plankH - 2, size, 2);
+      ctx.strokeStyle = 'rgba(35, 18, 8, 0.28)';
+      ctx.lineWidth = 1;
+      for (let g = 0; g < 6; g++) {
+        ctx.beginPath();
+        const gy = y0 + (g + 0.5) * (plankH / 6);
+        ctx.moveTo(0, gy);
+        ctx.bezierCurveTo(size * 0.33, gy + (g % 2 ? 2 : -2), size * 0.66, gy - (g % 2 ? 2 : -2), size, gy);
+        ctx.stroke();
+      }
+    }
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = anisotropy;
+  return tex;
+}
+
+function createChaletStoneTexture(size = 256, anisotropy = 1): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    ctx.fillStyle = '#404a57';
+    ctx.fillRect(0, 0, size, size);
+    const rows = 6;
+    const cols = 4;
+    const rw = size / cols;
+    const rh = size / rows;
+    for (let r = 0; r < rows; r++) {
+      const offset = (r % 2) * (rw * 0.5);
+      for (let c = -1; c <= cols; c++) {
+        const s = Math.round((hash2(c + r * 7, r, 11) - 0.5) * 28);
+        ctx.fillStyle = `rgb(${88 + s}, ${96 + s}, ${108 + s})`;
+        ctx.fillRect(c * rw + offset + 2, r * rh + 2, rw - 4, rh - 4);
+      }
+    }
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = anisotropy;
+  return tex;
+}
+
+function createBarkTexture(size = 256, anisotropy = 1): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    ctx.fillStyle = '#3c2516';
+    ctx.fillRect(0, 0, size, size);
+    for (let i = 0; i < 64; i++) {
+      const x = hash2(i, 3, 91) * size;
+      const w = 2 + hash2(i, 7, 13) * 6;
+      const dark = hash2(i, 11, 29) > 0.45;
+      ctx.fillStyle = dark ? 'rgba(20, 11, 6, 0.55)' : 'rgba(92, 59, 36, 0.42)';
+      ctx.fillRect(x, 0, w, size);
+    }
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = anisotropy;
+  return tex;
+}
+
+function createJibDeckTexture(size = 256, anisotropy = 1): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    ctx.fillStyle = '#182230';
+    ctx.fillRect(0, 0, size, size);
+    ctx.fillStyle = '#38bdf8';
+    ctx.fillRect(0, 0, size * 0.08, size);
+    ctx.fillRect(size * 0.92, 0, size * 0.08, size);
+    ctx.fillStyle = '#f59e0b';
+    ctx.fillRect(size * 0.46, 0, size * 0.08, size);
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
+    ctx.lineWidth = 2;
+    for (let y = 0; y < size; y += size / 8) {
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      ctx.lineTo(size, y);
+      ctx.stroke();
+    }
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = anisotropy;
+  return tex;
+}
+
+const topsheetCache = new Map<string, THREE.CanvasTexture>();
+
+export function getBrandTopsheetTexture(
+  equipmentId: string,
+  brand: string,
+  accentColor: string,
+  category: EquipmentCategory,
+  highRes = true,
+  anisotropy = 4
+): THREE.CanvasTexture {
+  const key = `${equipmentId}_${highRes ? 'hd' : 'sd'}`;
+  const existing = topsheetCache.get(key);
+  if (existing) {
+    existing.anisotropy = Math.max(1, anisotropy);
+    return existing;
+  }
+
+  const w = highRes ? 512 : 256;
+  const h = highRes ? 1024 : 512;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    // Deep carbon / brushed titanium base
+    const baseGrad = ctx.createLinearGradient(0, 0, w, h);
+    if (equipmentId.includes('zai') || equipmentId.includes('parvus') || equipmentId.includes('aero')) {
+      baseGrad.addColorStop(0, '#09111f');
+      baseGrad.addColorStop(0.5, '#1e293b');
+      baseGrad.addColorStop(1, '#0b1322');
+    } else if (equipmentId.includes('stockli') || equipmentId.includes('bomber')) {
+      baseGrad.addColorStop(0, '#18181b');
+      baseGrad.addColorStop(0.5, '#27272a');
+      baseGrad.addColorStop(1, '#09090b');
+    } else {
+      baseGrad.addColorStop(0, '#0f172a');
+      baseGrad.addColorStop(0.5, '#1e293b');
+      baseGrad.addColorStop(1, '#020617');
+    }
+    ctx.fillStyle = baseGrad;
+    ctx.fillRect(0, 0, w, h);
+
+    // Woven carbon diagonal micro-pattern
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.045)';
+    ctx.lineWidth = highRes ? 2 : 1;
+    const step = highRes ? 14 : 10;
+    for (let i = -h; i < w + h; i += step) {
+      ctx.beginPath();
+      ctx.moveTo(i, 0);
+      ctx.lineTo(i + h * 0.45, h);
+      ctx.stroke();
+    }
+
+    // Center speed racing stripe + chevron graphics
+    ctx.fillStyle = accentColor;
+    ctx.fillRect(w * 0.42, 0, w * 0.16, h);
+
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.86)';
+    for (let y = h * 0.12; y < h * 0.88; y += h * 0.16) {
+      ctx.beginPath();
+      ctx.moveTo(w * 0.22, y);
+      ctx.lineTo(w * 0.5, y - h * 0.045);
+      ctx.lineTo(w * 0.78, y);
+      ctx.lineTo(w * 0.78, y + h * 0.014);
+      ctx.lineTo(w * 0.5, y - h * 0.031);
+      ctx.lineTo(w * 0.22, y + h * 0.014);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    // Metallic sidewall borders
+    ctx.fillStyle = '#cbd5e1';
+    ctx.fillRect(0, 0, w * 0.05, h);
+    ctx.fillRect(w * 0.95, 0, w * 0.05, h);
+
+    // Brand typography stamp
+    ctx.save();
+    ctx.translate(w * 0.5, h * 0.26);
+    ctx.rotate(-Math.PI / 2);
+    ctx.fillStyle = '#f8fafc';
+    ctx.font = `800 ${Math.round(w * 0.12)}px "Space Grotesk", sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(brand.toUpperCase(), 0, 0);
+    ctx.restore();
+
+    if (category === 'hover') {
+      ctx.strokeStyle = accentColor;
+      ctx.lineWidth = highRes ? 6 : 3;
+      ctx.strokeRect(w * 0.1, h * 0.08, w * 0.8, h * 0.84);
+    }
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = Math.max(1, anisotropy);
+  topsheetCache.set(key, tex);
+  return tex;
+}
+
 export interface AlpenTextureSuite {
-  snowDetailTex: THREE.DataTexture;
+  snowDetailTex: THREE.Texture;
+  snowNormalTex: THREE.Texture;
   powderPuffTex: THREE.DataTexture;
   iceGlintTex: THREE.DataTexture;
   contactShadowTex: THREE.DataTexture;
   cloudNoiseTex: THREE.DataTexture;
+  chaletWoodTex: THREE.CanvasTexture;
+  chaletStoneTex: THREE.CanvasTexture;
+  barkTex: THREE.CanvasTexture;
+  jibDeckTex: THREE.CanvasTexture;
+  tierKey: 'low' | 'mid' | 'high4k';
   dispose: () => void;
 }
 
-let cachedDesktopSuite: AlpenTextureSuite | null = null;
-let cachedMobileSuite: AlpenTextureSuite | null = null;
+const fallbackSuites = new Map<string, AlpenTextureSuite>();
+const rendererSuites = new WeakMap<THREE.WebGLRenderer, Map<string, AlpenTextureSuite>>();
 
-export function getSharedAlpenTextureSuite(mobile = false): AlpenTextureSuite {
-  if (mobile) {
-    if (!cachedMobileSuite) {
-      cachedMobileSuite = createAlpenTextureSuite(true);
-    }
-    return cachedMobileSuite;
+export function disposeRendererTextureSuites(renderer: THREE.WebGLRenderer): void {
+  const map = rendererSuites.get(renderer);
+  if (!map) return;
+  for (const suite of map.values()) {
+    suite.dispose();
   }
-  if (!cachedDesktopSuite) {
-    cachedDesktopSuite = createAlpenTextureSuite(false);
-  }
-  return cachedDesktopSuite;
+  map.clear();
+  rendererSuites.delete(renderer);
 }
 
-export function createAlpenTextureSuite(mobile = false): AlpenTextureSuite {
-  const snowDetailTex = createSnowDetailTexture(mobile ? 192 : 256);
-  const powderPuffTex = createPowderPuffTexture(192);
+export function applyTextureAnisotropy(
+  suite: AlpenTextureSuite,
+  anisotropy: number,
+  maxAnisotropy = 16
+): void {
+  const a = Math.max(1, Math.min(anisotropy, maxAnisotropy));
+  suite.snowDetailTex.anisotropy = a;
+  suite.snowNormalTex.anisotropy = a;
+  suite.chaletWoodTex.anisotropy = a;
+  suite.chaletStoneTex.anisotropy = a;
+  suite.barkTex.anisotropy = a;
+  suite.jibDeckTex.anisotropy = a;
+}
+
+export function getSharedAlpenTextureSuite(
+  mobileOrLow = false,
+  renderer?: THREE.WebGLRenderer,
+  requestedSize: 128 | 256 | 512 | 1024 = mobileOrLow ? 256 : 512,
+  anisotropy = 4
+): AlpenTextureSuite {
+  const tierKey: 'low' | 'mid' | 'high4k' =
+    requestedSize <= 256 ? 'low' : requestedSize === 512 ? 'mid' : 'high4k';
+
+  let suiteMap = fallbackSuites;
+  if (renderer) {
+    let perRenderer = rendererSuites.get(renderer);
+    if (!perRenderer) {
+      perRenderer = new Map<string, AlpenTextureSuite>();
+      rendererSuites.set(renderer, perRenderer);
+    }
+    suiteMap = perRenderer;
+  }
+
+  const existing = suiteMap.get(tierKey);
+  if (existing) {
+    if (renderer) {
+      applyTextureAnisotropy(existing, anisotropy, renderer.capabilities.getMaxAnisotropy());
+    }
+    return existing;
+  }
+
+  const created = createAlpenTextureSuite(mobileOrLow, renderer, requestedSize, anisotropy, tierKey);
+  suiteMap.set(tierKey, created);
+  return created;
+}
+
+export function createAlpenTextureSuite(
+  mobile = false,
+  renderer?: THREE.WebGLRenderer,
+  requestedSize: 128 | 256 | 512 | 1024 = mobile ? 256 : 512,
+  anisotropy = 4,
+  tierKey: 'low' | 'mid' | 'high4k' = requestedSize <= 256 ? 'low' : requestedSize === 512 ? 'mid' : 'high4k'
+): AlpenTextureSuite {
+  const maxAniso = renderer ? renderer.capabilities.getMaxAnisotropy() : 4;
+  const effAniso = Math.max(1, Math.min(anisotropy, maxAniso));
+
+  let snowDetailTex: THREE.Texture;
+  let snowNormalTex: THREE.Texture;
+  let gpuBake: GpuBakedSnowTextures | null = null;
+
+  if (renderer && requestedSize >= 512 && renderer.capabilities.isWebGL2) {
+    gpuBake = bakeSnowDetailTexturesGpu(renderer, requestedSize as 512 | 1024, effAniso);
+  }
+
+  if (gpuBake) {
+    snowDetailTex = gpuBake.detailTex;
+    snowNormalTex = gpuBake.normalTex;
+  } else {
+    const cpuSize = Math.min(256, requestedSize);
+    const cpuDetail = createSnowDetailTexture(cpuSize, effAniso);
+    snowDetailTex = cpuDetail;
+    snowNormalTex = createSnowNormalFromDetail(cpuDetail, effAniso);
+  }
+
+  const powderPuffTex = createPowderPuffTexture(requestedSize >= 512 ? 256 : 192);
   const iceGlintTex = createIceGlintTexture(128);
   const contactShadowTex = createContactShadowTexture(128);
-  const cloudNoiseTex = createCloudNoiseTexture(128);
+  const cloudNoiseTex = createCloudNoiseTexture(requestedSize >= 512 ? 256 : 128);
+  const canvasSize = requestedSize >= 512 ? 512 : 256;
+  const chaletWoodTex = createChaletWoodTexture(canvasSize, effAniso);
+  const chaletStoneTex = createChaletStoneTexture(canvasSize, effAniso);
+  const barkTex = createBarkTexture(canvasSize, effAniso);
+  const jibDeckTex = createJibDeckTexture(canvasSize, effAniso);
 
   return {
     snowDetailTex,
+    snowNormalTex,
     powderPuffTex,
     iceGlintTex,
     contactShadowTex,
     cloudNoiseTex,
+    chaletWoodTex,
+    chaletStoneTex,
+    barkTex,
+    jibDeckTex,
+    tierKey,
     dispose() {
-      snowDetailTex.dispose();
+      if (gpuBake) {
+        gpuBake.dispose();
+      } else {
+        snowDetailTex.dispose();
+        snowNormalTex.dispose();
+      }
       powderPuffTex.dispose();
       iceGlintTex.dispose();
       contactShadowTex.dispose();
       cloudNoiseTex.dispose();
+      chaletWoodTex.dispose();
+      chaletStoneTex.dispose();
+      barkTex.dispose();
+      jibDeckTex.dispose();
     },
   };
 }
@@ -340,6 +930,8 @@ export const AlpenPostShader = {
     uSpeedRatio: { value: 0 },
     uShockwaveProgress: { value: 0 },
     uShockwaveStrength: { value: 0 },
+    uFrostIntensity: { value: 0 },
+    uComboGlow: { value: 0 },
   },
   vertexShader: /* glsl */ `
     varying vec2 vUv;
@@ -357,11 +949,18 @@ export const AlpenPostShader = {
     uniform float uSpeedRatio;
     uniform float uShockwaveProgress;
     uniform float uShockwaveStrength;
+    uniform float uFrostIntensity;
+    uniform float uComboGlow;
     varying vec2 vUv;
 
+    float postHash(vec2 p) {
+      vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+      p3 += dot(p3, p3.yzx + 33.33);
+      return fract((p3.x + p3.y) * p3.z);
+    }
+
     void main() {
-      // Early-out fast path when all dynamic effects + vignette are inactive
-      float effectWeight = uVignette + uDangerPulse + uSpeedRatio + uShockwaveStrength;
+      float effectWeight = uVignette + uDangerPulse + uSpeedRatio + uShockwaveStrength + uFrostIntensity + uComboGlow;
       if (effectWeight <= 0.001) {
         gl_FragColor = texture2D(tDiffuse, vUv);
         return;
@@ -406,14 +1005,28 @@ export const AlpenPostShader = {
         col = mix(col, (col + s1 + s2) / 3.0, clamp(uSpeedRatio * edgeMask * 0.52, 0.0, 0.55));
       }
 
-      // 3. Subtle optical lens vignette
+      // 3. Peripheral goggle frost crystal glint during blizzard / deep powder / hard carving
       float d = length(centerDelta);
+      if (uFrostIntensity > 0.01) {
+        float frostRing = smoothstep(0.42, 0.78, d) * clamp(uFrostIntensity, 0.0, 1.0);
+        float crystalGrain = postHash(floor(vUv * vec2(190.0 * uAspect, 190.0)));
+        float frostMask = frostRing * smoothstep(0.55, 0.96, crystalGrain);
+        col = mix(col, vec3(0.86, 0.95, 1.0), frostMask * 0.24);
+      }
+
+      // 4. Subtle optical lens vignette
       if (uVignette > 0.001) {
         float vig = smoothstep(0.84, 0.28, d);
         col *= mix(1.0, vig, clamp(uVignette, 0.0, 0.45));
       }
 
-      // 4. Red-icy adrenaline danger edge vignette when chasing bear closes in
+      // 5. High-combo / grind subtle cyan-gold perimeter aura
+      if (uComboGlow > 0.01) {
+        float comboEdge = smoothstep(0.38, 0.78, d) * clamp(uComboGlow, 0.0, 1.0);
+        col += vec3(0.14, 0.65, 0.96) * comboEdge * 0.12;
+      }
+
+      // 6. Red-icy adrenaline danger edge vignette when chasing bear closes in
       if (uDangerPulse > 0.005) {
         float beat = 0.65 + 0.35 * sin(uTime * 11.0);
         float dangerMask = smoothstep(0.24, 0.72, d) * uDangerPulse * beat;

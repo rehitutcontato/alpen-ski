@@ -132,25 +132,33 @@ export function detectHardwareProfile(): HardwareProfile {
     isLowEnd = true;
     reason = 'Renderizador por software detectado: modo Potato preserva fluidez';
   } else if (
-    /intel.*hd graphics(?!.*iris)|intel.*gma|uhd graphics\s*60[0-5]|uhd graphics\s*6[123]0|celeron|pentium|radeon\s+hd\s*[2-7]|radeon\s+r[2-5]|geforce\s+gt\s*[2-7]|geforce\s+[89]\d{2}|mali-4|adreno\s*[345]/i.test(
+    /intel.*hd graphics(\s*(2000|2500|3000|4000|4200|4400|4600|5000|510|520|530|5500))?(?!.*iris)|ivy\s*bridge|sandy\s*bridge|haswell|intel.*gma|uhd graphics\s*60[0-5]|uhd graphics\s*6[123]0|celeron|pentium|radeon\s+hd\s*[2-7]|radeon\s+r[2-5]|geforce\s+gt\s*[2-7]|geforce\s+[89]\d{2}|mali-4|adreno\s*[345]/i.test(
       rawRenderer
     )
   ) {
     recommendedPreset = 'baixo';
     isLowEnd = true;
-    reason = 'GPU integrada / antiga detectada: shader enxuto e sem pós-FX para 60 FPS';
+    reason = 'PC i5 3ª Gen / Intel HD Graphics ou GPU antiga detectada: modo Baixo entrega 60 FPS estáveis';
   } else if (
-    /rtx\s*(30[6-9]|40|50)|rx\s*(6[6-9]|7|9)|apple\s*m[2-9]|gtx\s*1080/i.test(rawRenderer)
+    /rtx\s*(30[89]|40|50)|rx\s*(7[89]|90)|apple\s*m[3-9]|adreno\s*(740|750|8[0-9]{2})|immortalis-g(720|925)|mali-g(720|925)/i.test(
+      rawRenderer
+    ) ||
+    (/apple\s*gpu/i.test(rawRenderer) && dpr >= 2.5 && cores >= 6)
+  ) {
+    recommendedPreset = 'ultra4k';
+    reason = 'Hardware Flagship 4K detectado (Celular Top / RTX / Apple Silicon): Ultra 4K com texturas 1K + MSAA 4x';
+  } else if (
+    /rtx\s*(30[67])|rx\s*(6[6-9]|7[0-7])|apple\s*m[12]|gtx\s*1080/i.test(rawRenderer)
   ) {
     recommendedPreset = 'ultra';
     reason = 'GPU dedicada / Apple Silicon de alta performance detectada';
   } else if (
-    /apple\s*gpu|apple\s*m1|gtx\s*(10[6-8]|16)|rtx\s*(20|3050)|rx\s*5[0-9]{2,3}|radeon\s*rx\s*6[45]/i.test(
+    /apple\s*gpu|gtx\s*(10[6-8]|16)|rtx\s*(20|3050)|rx\s*5[0-9]{2,3}|radeon\s*rx\s*6[45]|adreno\s*(730|660)/i.test(
       rawRenderer
     )
   ) {
     recommendedPreset = 'alto';
-    reason = 'GPU moderna detectada: sombras nítidas e iluminação alpina completa';
+    reason = 'GPU moderna detectada: sombras nítidas, Snow SSS e Sky IBL';
   } else if (
     /intel.*(iris|uhd\s*7|arc)|radeon.*(vega|graphics)|gtx\s*(7|9|1050)|mx[1-5]\d{2}|adreno\s*[67]|mali-g/i.test(
       rawRenderer
@@ -158,13 +166,16 @@ export function detectHardwareProfile(): HardwareProfile {
   ) {
     recommendedPreset = 'medio';
     reason = 'GPU integrada moderna / entrada: sombras pesadas desligadas para fluidez';
+  } else if (isTouch && dpr >= 2.5 && cores >= 8) {
+    recommendedPreset = 'ultra4k';
+    reason = 'Smartphone flagship detectado: preset Ultra 4K com resolução dinâmica adaptativa';
   } else if (isTouch) {
     recommendedPreset = 'alto';
-    reason = 'Dispositivo móvel com GPU moderna: preset Alto equilibrado';
+    reason = 'Dispositivo móvel moderno: preset Alto equilibrado';
   } else if (cores <= 4) {
     recommendedPreset = 'baixo';
     isLowEnd = true;
-    reason = 'CPU de entrada / GPU mascarada: preset Baixo garante 60 FPS estáveis';
+    reason = 'CPU de entrada (i5 antigo / <=4 threads): preset Baixo garante 60 FPS estáveis';
   }
 
   cachedProfile = {

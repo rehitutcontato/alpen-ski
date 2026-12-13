@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { EquipmentCategory } from '../types/game';
+import { EquipmentCategory, EquipmentItem } from '../types/game';
+import { getBrandTopsheetTexture } from './AlpenVfxAndPost';
 
 export type KnownModelName =
   | 'ski-carve.glb'
@@ -45,6 +46,22 @@ export interface ChairliftParts {
   cableHalfSpanX: number;
 }
 
+function ensurePlanarTopUvs(geo: THREE.BufferGeometry): void {
+  geo.computeBoundingBox();
+  const bb = geo.boundingBox;
+  if (!bb) return;
+  const pos = geo.getAttribute('position') as THREE.BufferAttribute | undefined;
+  if (!pos) return;
+  const spanX = Math.max(0.02, bb.max.x - bb.min.x);
+  const spanZ = Math.max(0.05, bb.max.z - bb.min.z);
+  const uvs = new Float32Array(pos.count * 2);
+  for (let i = 0; i < pos.count; i++) {
+    uvs[i * 2] = (pos.getX(i) - bb.min.x) / spanX;
+    uvs[i * 2 + 1] = (pos.getZ(i) - bb.min.z) / spanZ;
+  }
+  geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+}
+
 function normalizeGroup(group: THREE.Object3D, maxExtent: number, alignBottomY = true): THREE.Group {
   const wrapper = new THREE.Group();
   wrapper.add(group);
@@ -70,6 +87,9 @@ function normalizeGroup(group: THREE.Object3D, maxExtent: number, alignBottomY =
       const m = obj as THREE.Mesh;
       m.castShadow = true;
       m.receiveShadow = true;
+      if (!alignBottomY && m.geometry) {
+        ensurePlanarTopUvs(m.geometry);
+      }
     }
   });
   return wrapper;
@@ -81,9 +101,12 @@ function mergeSimpleParts(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
     if (!nonIdx.getAttribute('normal')) {
       nonIdx.computeVertexNormals();
     }
-    // Strip uv/extra attrs so mergeGeometries never fails on mismatched attributes
+    if (!nonIdx.getAttribute('uv')) {
+      const count = nonIdx.getAttribute('position').count;
+      nonIdx.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(count * 2), 2));
+    }
     for (const key of Object.keys(nonIdx.attributes)) {
-      if (key !== 'position' && key !== 'normal') {
+      if (key !== 'position' && key !== 'normal' && key !== 'uv') {
         nonIdx.deleteAttribute(key);
       }
     }
@@ -377,11 +400,27 @@ export function getImmediatePineParts(): PineInstancingParts {
 
 export function tintEquipmentInstance(
   root: THREE.Object3D,
-  accentHex: string,
-  category: EquipmentCategory,
-  enableFrostShader = true
+  equipmentOrAccent: EquipmentItem | string,
+  categoryArg?: EquipmentCategory,
+  enableFrostShader = true,
+  highResTopsheet = true,
+  anisotropy = 8
 ): void {
+  const equipment: EquipmentItem | null =
+    typeof equipmentOrAccent === 'string' ? null : equipmentOrAccent;
+  const accentHex = equipment ? equipment.accentColor : (equipmentOrAccent as string);
+  const category = equipment ? equipment.category : (categoryArg ?? 'ski');
   const accentColor = new THREE.Color(accentHex);
+  const topsheetTex = equipment
+    ? getBrandTopsheetTexture(
+        equipment.id,
+        equipment.brand,
+        equipment.accentColor,
+        category,
+        highResTopsheet,
+        anisotropy
+      )
+    : null;
 
   root.traverse((obj) => {
     if (!(obj as THREE.Mesh).isMesh) return;
@@ -390,35 +429,57 @@ export function tintEquipmentInstance(
     const origMat = mesh.material as THREE.MeshStandardMaterial;
     if (!origMat || !origMat.isMeshStandardMaterial) return;
 
-    const cloned = origMat.clone();
-
-    if (
+    const isAccent =
       n.includes('accent') ||
       n.includes('inlay') ||
       n.includes('clips') ||
-      n.includes('lev_rings')
-    ) {
-      cloned.color.copy(accentColor);
-      cloned.roughness = 0.2;
-      cloned.metalness = category === 'hover' ? 0.25 : 0.48;
-      cloned.envMapIntensity = 1.3;
-      if (category === 'hover') {
-        cloned.emissive.copy(accentColor);
-        cloned.emissiveIntensity = 2.2;
-      }
-    } else if (n.includes('edge') || n.includes('binding') || n.includes('aero_deck')) {
-      cloned.metalness = Math.max(cloned.metalness, 0.88);
-      cloned.roughness = Math.min(cloned.roughness, 0.2);
-      cloned.envMapIntensity = 1.4;
+      n.includes('lev_rings');
+    const isMetalHardware = n.includes('edge') || n.includes('binding') || n.includes('aero_deck');
+    const isBoardDeck =
+      !isAccent &&
+      !isMetalHardware &&
+      (n.includes('body') || n.includes('deck') || n.includes('split') || n.includes('board'));
+
+    let nextMat: THREE.MeshStandardMaterial | THREE.MeshPhysicalMaterial;
+    if (isBoardDeck && topsheetTex && highResTopsheet) {
+      nextMat = new THREE.MeshPhysicalMaterial({
+        map: topsheetTex,
+        color: 0xffffff,
+        roughness: 0.24,
+        metalness: 0.22,
+        clearcoat: 0.92,
+        clearcoatRoughness: 0.12,
+        envMapIntensity: 1.35,
+      });
     } else {
-      cloned.roughness = Math.min(cloned.roughness, 0.34);
-      cloned.envMapIntensity = 1.2;
+      nextMat = origMat.clone();
+      if (isAccent) {
+        nextMat.color.copy(accentColor);
+        nextMat.roughness = 0.2;
+        nextMat.metalness = category === 'hover' ? 0.25 : 0.48;
+        nextMat.envMapIntensity = 1.3;
+        if (category === 'hover') {
+          nextMat.emissive.copy(accentColor);
+          nextMat.emissiveIntensity = 2.2;
+        }
+      } else if (isMetalHardware) {
+        nextMat.metalness = Math.max(nextMat.metalness, 0.88);
+        nextMat.roughness = Math.min(nextMat.roughness, 0.2);
+        nextMat.envMapIntensity = 1.4;
+      } else {
+        if (isBoardDeck && topsheetTex) {
+          nextMat.map = topsheetTex;
+          nextMat.color.setHex(0xffffff);
+        }
+        nextMat.roughness = Math.min(nextMat.roughness, 0.34);
+        nextMat.envMapIntensity = 1.2;
+      }
     }
 
-    // Procedural alpine snow-frost dusting on top decks, tips & tail edges (Ultra/Alto only)
+    // Procedural alpine snow-frost dusting on top decks, tips & tail edges (Alto / Ultra / Ultra 4K)
     const isTopDeck = enableFrostShader && !n.includes('binding');
     if (isTopDeck) {
-      cloned.onBeforeCompile = (shader) => {
+      nextMat.onBeforeCompile = (shader) => {
         shader.vertexShader =
           'varying vec3 vGearLocalPos;\nvarying vec3 vGearObjNorm;\n' +
           shader.vertexShader.replace(
@@ -470,10 +531,11 @@ export function tintEquipmentInstance(
                roughnessFactor = mix(roughnessFactor, 0.86, rFrost);`
             );
       };
-      cloned.customProgramCacheKey = () => 'alpen-gear-frost-v3';
+      nextMat.customProgramCacheKey = () =>
+        `alpen-gear-frost-v4-${isBoardDeck && highResTopsheet ? 'phys' : 'std'}`;
     }
 
-    mesh.material = cloned;
+    mesh.material = nextMat;
     mesh.castShadow = true;
     mesh.receiveShadow = true;
   });

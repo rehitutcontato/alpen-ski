@@ -40,13 +40,13 @@ Este arquivo orienta qualquer agente ou desenvolvedor que atue no monorepo **ALP
 
 | Frente | Escopo | Status Atual |
 | :--- | :--- | :--- |
-| **Documentação & PLD** | `context/` (12 arquivos), `AGENTS.md`, `README.md` — 14 docs em PT-BR sem placeholders | **Concluído** |
+| **Documentação & PLD** | `context/` (13 arquivos incl. `plano-upgrade-4k.md`), `AGENTS.md`, `README.md` + `.agents/skills/` (3 skills ALPEN) | **Concluído** |
 | **Infraestrutura & Scripts** | `package.json`, `vercel.json`, `.gitignore`, `scripts/*`, `desktop/*` + Git local (`main`) | **Concluído** |
-| **Áudio Real** | 5 MP3 reais em `game-web/public/audio/` (`carve-fast`, `spray-brake`, `snow-glide-slow`, `slope-crowd`, `lift-ambience`) | **Concluído** |
-| **Modelos 3D (Forma)** | 10 `.glb` watertight (`WT=ok NM=0 B=0`) em `assets-3d/exports/` e `game-web/public/models/` + 4 PNGs Nano Banana 3 | **Concluído** |
+| **Áudio Real** | 5 MP3 reais em `game-web/public/audio/` + foley/vento/grind procedural Web Audio | **Concluído** |
+| **Modelos 3D (Forma)** | 10 `.glb` watertight (`WT=ok NM=0 B=0`) em `assets-3d/exports/` e `game-web/public/models/` + topsheets PBR `clearcoat` | **Concluído** |
 | **Landing Page** | `landing/` scroll-driven + `<dialog closedby="any">` + 4 imagens Nano Banana 3 compilada com 0 erros | **Concluído** |
-| **Simulador 3D** | `game-web/` física ICE, biomas, 3 modos, P2P, Spotify, mobile landscape e `base: './'` (correções de HUD touch e `Esc` aplicadas) | **Concluído** |
-| **Empacotamento & QA** | `ALPEN-Windows-Portable.exe` (86.5 MB via Electron), `dist/` unificado, 72/72 checks QA e QA live Desktop + Mobile Landscape aprovados | **Concluído** |
+| **Simulador 3D** | `game-web/` 6 tiers (`ultra4k`..`potato`, GPU baking 1024px, Sky IBL, MSAA 4x, SSS, Soft Particles, `baixo` i5 3ª gen), pistas variadas (curvas, subidas, zigzags) + park jibs (rails/funboxes/troncos, grind, flips, combo 1x–8x, gamepad e Carve Touch Pad) | **Concluído** |
+| **Empacotamento & QA** | `dist/` unificado (`/` + `/play/` + `/downloads/`), build `tsc -b && vite build` 0 erros e QA Chromium Desktop (`Ultra 4K` + `Baixo`) + Mobile Landscape (`844×390`) aprovados com 0 erros HTTP/GLSL | **Concluído** |
 
 ---
 

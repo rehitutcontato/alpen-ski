@@ -6,7 +6,7 @@ export type TimeOfDay = 'dia' | 'entardecer' | 'noite-iluminada' | 'noite-tenebr
 
 export type WeatherType = 'sol' | 'neve-firme' | 'nevasca';
 
-export type GraphicsPreset = 'ultra' | 'alto' | 'medio' | 'baixo' | 'potato';
+export type GraphicsPreset = 'ultra4k' | 'ultra' | 'alto' | 'medio' | 'baixo' | 'potato';
 
 export type EquipmentCategory = 'ski' | 'snowboard' | 'splitboard' | 'hover';
 
@@ -120,7 +120,9 @@ export interface InputState {
   tuck: boolean; // Shift
   jumpPressed: boolean; // Space edge trigger
   jumpHeld: boolean;
-  spin: number; // -1 (Q) to +1 (E)
+  spin: number; // -1 (E) to +1 (Q)
+  flip: number; // -1 (Backflip) to +1 (Frontflip)
+  drift: boolean; // Dedicated carve-skid drift assist
   grab: GrabType; // 1/2/3
 }
 
@@ -158,13 +160,21 @@ export interface TelemetrySnapshot {
   airborne: boolean;
   airtimeSec: number;
   airSpinDeg: number;
+  airFlipDeg: number;
   currentGrab: GrabType;
+  grinding: boolean;
+  grindLabel: string;
   lastTrickLabel: string;
   comboScore: number;
+  comboMultiplier: number;
+  comboPoints: number;
+  comboTimerRatio: number;
   totalScore: number;
   honorEarnedRun: number;
   biomeName: string;
   surfaceName: string;
+  courseAheadHint: string | null;
+  gamepadConnected: boolean;
   cameraMode: CameraMode;
   fps: number;
   missionProgress: number;

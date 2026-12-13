@@ -14,7 +14,7 @@ interface SettingsModalProps {
   onResetSession: () => void;
 }
 
-const PRESET_ORDER: GraphicsPreset[] = ['ultra', 'alto', 'medio', 'baixo', 'potato'];
+const PRESET_ORDER: GraphicsPreset[] = ['ultra4k', 'ultra', 'alto', 'medio', 'baixo', 'potato'];
 
 export const SettingsModal: React.FC<SettingsModalProps> = ({
   open,
@@ -148,7 +148,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           <div
             style={{
               display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(155px, 1fr))',
               gap: 6,
               marginTop: 10,
               padding: 10,
@@ -157,11 +157,19 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               border: '1px solid rgba(148, 163, 184, 0.16)',
             }}
           >
-            <div className="mono" style={{ fontSize: '0.69rem' }}>
+            <div className="mono" style={{ fontSize: '0.68rem' }}>
               <span style={{ color: 'var(--text-muted)' }}>ESCALA DPR: </span>
               <strong style={{ color: '#f8fafc' }}>{Math.round(activeCfg.dprCap * 100)}% (máx {activeCfg.dprCap}x)</strong>
             </div>
-            <div className="mono" style={{ fontSize: '0.69rem' }}>
+            <div className="mono" style={{ fontSize: '0.68rem' }}>
+              <span style={{ color: 'var(--text-muted)' }}>TEXTURA / ANISO: </span>
+              <strong style={{ color: '#f8fafc' }}>{activeCfg.textureSize}px · {activeCfg.anisotropy}x</strong>
+            </div>
+            <div className="mono" style={{ fontSize: '0.68rem' }}>
+              <span style={{ color: 'var(--text-muted)' }}>MALHA TERRENO: </span>
+              <strong style={{ color: '#f8fafc' }}>{activeCfg.terrainSegX}×{activeCfg.terrainSegZ} segs</strong>
+            </div>
+            <div className="mono" style={{ fontSize: '0.68rem' }}>
               <span style={{ color: 'var(--text-muted)' }}>SOMBRAS: </span>
               <strong style={{ color: '#f8fafc' }}>
                 {activeCfg.shadows
@@ -171,30 +179,37 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     : 'Desligado'}
               </strong>
             </div>
-            <div className="mono" style={{ fontSize: '0.69rem' }}>
+            <div className="mono" style={{ fontSize: '0.68rem' }}>
               <span style={{ color: 'var(--text-muted)' }}>PÓS-FX: </span>
               <strong style={{ color: '#f8fafc' }}>
-                {activeCfg.enableBloom ? 'Bloom Half-Res' : 'Direto (Zero Fillrate)'}
+                {activeCfg.enableBloom
+                  ? `Bloom${activeCfg.postMsaaSamples > 0 ? ` · MSAA ${activeCfg.postMsaaSamples}x` : ''}`
+                  : 'Direto (Zero Fillrate)'}
               </strong>
             </div>
-            <div className="mono" style={{ fontSize: '0.69rem' }}>
+            <div className="mono" style={{ fontSize: '0.68rem' }}>
               <span style={{ color: 'var(--text-muted)' }}>SHADER / IBL: </span>
               <strong style={{ color: '#f8fafc' }}>
                 {activeCfg.shaderTier === 'baixo' || activeCfg.shaderTier === 'potato'
                   ? 'Lambert Rápido'
                   : 'PBR Standard'}
-                {activeCfg.enableIbl ? ' + IBL' : ''}
+                {activeCfg.enableIbl ? ' + Sky IBL' : ''}
+                {activeCfg.enableSnowSSS ? ' + SSS' : ''}
               </strong>
             </div>
-            <div className="mono" style={{ fontSize: '0.69rem' }}>
+            <div className="mono" style={{ fontSize: '0.68rem' }}>
+              <span style={{ color: 'var(--text-muted)' }}>PARTÍCULAS / FX: </span>
+              <strong style={{ color: '#f8fafc' }}>
+                {Math.round(activeCfg.particleScale * 100)}%
+                {activeCfg.enableDepthSoftParticles ? ' · Soft Depth' : ''}
+                {activeCfg.enableGodRays ? ' · God Rays' : ''}
+              </strong>
+            </div>
+            <div className="mono" style={{ fontSize: '0.68rem' }}>
               <span style={{ color: 'var(--text-muted)' }}>ALCANCE / ÁRVORES: </span>
               <strong style={{ color: '#f8fafc' }}>
                 {activeCfg.drawDistanceChunks} chunks · {Math.round(activeCfg.treeDensity * 100)}%
               </strong>
-            </div>
-            <div className="mono" style={{ fontSize: '0.69rem' }}>
-              <span style={{ color: 'var(--text-muted)' }}>PARTÍCULAS: </span>
-              <strong style={{ color: '#f8fafc' }}>{Math.round(activeCfg.particleScale * 100)}%</strong>
             </div>
           </div>
 
@@ -285,7 +300,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
             <strong style={{ color: '#fca5a5' }}>Persistência de Sessão (sessionStorage):</strong> Todo progresso é apagado ao fechar a aba ("saiu perdeu").
           </div>
-          <button className="alpen-btn alpen-btn-danger" onClick={onResetSession}>
+          <button
+            className="alpen-btn alpen-btn-danger"
+            style={{ whiteSpace: 'nowrap', flexShrink: 0 }}
+            onClick={onResetSession}
+          >
             <RotateCcw size={14} />
             <span>Resetar Sessão</span>
           </button>

@@ -14,14 +14,14 @@ interface TutorialModalProps {
 }
 
 const KEY_DETAILS: Array<{ keys: string[]; label: string; desc: string }> = [
-  { keys: ['A / ←', 'D / →'], label: 'Carving & Direção', desc: 'Inclina os cantos na neve aplicando o raio ideal R = R_sc·cos(φ).' },
-  { keys: ['W / ↑'], label: 'Impulso / Remada', desc: 'Acelera na saída ou em trechos planos usando os bastões.' },
-  { keys: ['S / ↓'], label: 'Cunha / Hockey Stop', desc: 'Abre a cunha (pizza) para dosar ritmo ou crava o bordo lateral para frear forte.' },
-  { keys: ['Shift'], label: 'Tuck Aerodinâmico', desc: 'Agacha o tronco reduzindo o arrasto de ar pela metade para velocidade máxima.' },
-  { keys: ['Espaço'], label: 'Ollie / Salto', desc: 'Impulso vertical antes de rampas, kickers ou da Vala Enorme.' },
-  { keys: ['Q', 'E'], label: 'Giro no Ar (180°/360°)', desc: 'Rotaciona no eixo vertical durante saltos. Alinhe o esqui/prancha antes de tocar o chão!' },
-  { keys: ['1', '2', '3'], label: 'Grabs Aéreos', desc: '1 = Indy Grab · 2 = Mute Grab · 3 = Method Grab. Multiplica pontos de manobra.' },
-  { keys: ['C', 'M', 'P / Esc'], label: 'Câmera · Áudio · Pausa', desc: 'C alterna 1ª Pessoa POV / 3ª Pessoa Chase · M muta · P/Esc pausa.' },
+  { keys: ['A / ←', 'D / →'], label: 'Carving & Direção', desc: 'Inclina os cantos na neve aplicando o raio ideal R = R_sc·cos(φ) e inclina o Boardslide em grinds.' },
+  { keys: ['W / ↑'], label: 'Impulso / Subida / Frontflip', desc: 'Rema nas subidas e planos; no ar (re-pressione após o salto), executa Frontflip.' },
+  { keys: ['S / ↓'], label: 'Cunha / Freio / Backflip', desc: 'Crava o bordo para frear forte ou reduzir na aproximação; no ar, executa Backflip.' },
+  { keys: ['Shift'], label: 'Tuck & Nosepress', desc: 'Agacha reduzindo o arrasto aerodinâmico pela metade; sobre rails executa Nosepress.' },
+  { keys: ['Espaço'], label: 'Ollie / Salto / Pop-Out', desc: 'Impulso vertical antes de rampas, rails ou da Vala Enorme. Sai do grind com Ollie extra.' },
+  { keys: ['Q', 'E'], label: 'Spin 360° & Boardslide', desc: 'Gira no eixo vertical no ar. Alinhe a prancha antes de tocar o chão para manter o Combo 1x–8x.' },
+  { keys: ['1', '2', '3'], label: 'Grabs & Jibs (Park)', desc: '1 = Indy · 2 = Mute · 3 = Method. Acerte Down-Rails, Funboxes, Rainbow Rails e Troncos.' },
+  { keys: ['Gamepad', 'C / M / Esc'], label: 'Controle, Câmera & Áudio', desc: 'Stick analógico + gatilhos suportados nativamente. C alterna POV/Chase · M muta · P/Esc pausa.' },
 ];
 
 export const TutorialModal: React.FC<TutorialModalProps> = ({ open, onClose }) => {

@@ -31,13 +31,35 @@ function runStep(cmd, args, cwd, label) {
   }
 }
 
+function computeDepsHash(projectDir) {
+  const hash = createHash('sha256');
+  for (const file of ['package.json', 'package-lock.json']) {
+    const filePath = path.join(projectDir, file);
+    if (fs.existsSync(filePath)) {
+      hash.update(file);
+      hash.update(fs.readFileSync(filePath));
+    }
+  }
+  return hash.digest('hex');
+}
+
 function ensureBuilt(projectDir, name) {
   const pkgPath = path.join(projectDir, 'package.json');
   if (!fs.existsSync(pkgPath)) {
     throw new Error(`Missing ${pkgPath}`);
   }
-  if (!fs.existsSync(path.join(projectDir, 'node_modules'))) {
+  const nodeModulesDir = path.join(projectDir, 'node_modules');
+  const markerPath = path.join(nodeModulesDir, '.deps-hash');
+  const depsHash = computeDepsHash(projectDir);
+  const currentHash = fs.existsSync(markerPath)
+    ? fs.readFileSync(markerPath, 'utf8').trim()
+    : '';
+
+  if (!fs.existsSync(nodeModulesDir) || currentHash !== depsHash) {
     runStep(npmCmd, ['install'], projectDir, `Installing dependencies in ${name}`);
+    if (fs.existsSync(nodeModulesDir)) {
+      fs.writeFileSync(markerPath, `${depsHash}\n`, 'utf8');
+    }
   }
   runStep(npmCmd, ['run', 'build'], projectDir, `Building ${name}`);
   const outDir = path.join(projectDir, 'dist');

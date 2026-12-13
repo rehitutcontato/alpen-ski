@@ -1,9 +1,11 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { GRAPHICS_PRESETS } from '../data/catalog';
 import {
   ApparelItem,
   CameraMode,
   EquipmentItem,
+  GraphicsPreset,
   TimeOfDay,
 } from '../types/game';
 import { sharedModelLoader, tintEquipmentInstance } from './ModelLoader';
@@ -70,12 +72,18 @@ export class CameraAndPOVRig {
   private pushCycle = 0;
   private gearToken = 0;
 
-  private suitPrimaryMat: THREE.MeshPhysicalMaterial;
+  private suitPrimaryMat: THREE.MeshStandardMaterial;
   private suitSecondaryMat: THREE.MeshStandardMaterial;
   private suitAccentMat: THREE.MeshStandardMaterial;
   private ownedGeometries: THREE.BufferGeometry[] = [];
   private ownedMaterials: THREE.Material[] = [];
+  private shadowMeshes: THREE.Mesh[] = [];
   private nightChaserDist: number | null = null;
+  private currentTimeOfDay: TimeOfDay;
+  private currentEquipment: EquipmentItem;
+  private currentApparel: ApparelItem;
+  private enableExtraLights = true;
+  private enableFrostShader = true;
 
   private trackGeo<T extends THREE.BufferGeometry>(g: T): T {
     this.ownedGeometries.push(g);
@@ -104,18 +112,22 @@ export class CameraAndPOVRig {
     camera: THREE.PerspectiveCamera,
     equipment: EquipmentItem,
     apparel: ApparelItem,
-    timeOfDay: TimeOfDay
+    timeOfDay: TimeOfDay,
+    preset: GraphicsPreset = 'alto'
   ) {
     this.scene = scene;
     this.camera = camera;
+    this.currentTimeOfDay = timeOfDay;
+    this.currentEquipment = equipment;
+    this.currentApparel = apparel;
+    const cfg = GRAPHICS_PRESETS[preset];
+    this.enableExtraLights = cfg.enableExtraNightLights;
+    this.enableFrostShader = cfg.enableFrostShader;
 
-    this.suitPrimaryMat = new THREE.MeshPhysicalMaterial({
+    this.suitPrimaryMat = new THREE.MeshStandardMaterial({
       color: apparel.primaryColor,
-      roughness: 0.72,
-      metalness: 0.08,
-      sheen: 0.75,
-      sheenRoughness: 0.5,
-      sheenColor: new THREE.Color(apparel.accentColor),
+      roughness: 0.68,
+      metalness: 0.1,
       envMapIntensity: 0.35,
     });
     this.suitSecondaryMat = new THREE.MeshStandardMaterial({
@@ -137,10 +149,12 @@ export class CameraAndPOVRig {
 
     this.helmetSpot = new THREE.SpotLight(0xeef6ff, 0, 230, Math.PI / 4.2, 0.84, 0.72);
     this.helmetSpot.target = this.helmetTarget;
+    this.helmetSpot.visible = false;
     this.headlampFillLight = new THREE.PointLight(0xdbeafe, 0, 10, 1.4);
+    this.headlampFillLight.visible = false;
 
     // Subtle volumetric fog-cone for night headlamp beams (apex at head, opening along +Z for Mesh.lookAt)
-    const beamGeo = new THREE.ConeGeometry(7.2, 40, 20, 1, true);
+    const beamGeo = new THREE.ConeGeometry(7.2, 40, 16, 1, true);
     beamGeo.translate(0, -20, 0);
     beamGeo.rotateX(-Math.PI / 2);
     this.headlampBeamMat = new THREE.ShaderMaterial({
@@ -187,7 +201,7 @@ export class CameraAndPOVRig {
 
     this.scene.add(this.helmetSpot, this.helmetTarget, this.headlampFillLight, this.headlampBeamMesh);
 
-    this.buildRiderBody();
+    this.buildRiderBody(cfg.shadows);
     // Attach arms to riderRoot so hard body leaning doesn't swing POV poles across the camera center
     this.riderRoot.add(this.leftArmGroup, this.rightArmGroup);
     this.setEquipmentAndApparel(equipment, apparel);
@@ -195,7 +209,7 @@ export class CameraAndPOVRig {
     this.setCameraMode('pov');
   }
 
-  private buildRiderBody(): void {
+  private buildRiderBody(castShadows: boolean): void {
     const bootMat = new THREE.MeshStandardMaterial({
       color: 0x0f172a,
       roughness: 0.34,
@@ -208,20 +222,17 @@ export class CameraAndPOVRig {
       metalness: 0.15,
       envMapIntensity: 0.9,
     });
-    const helmetShellMat = new THREE.MeshPhysicalMaterial({
+    const helmetShellMat = new THREE.MeshStandardMaterial({
       color: 0x0b1220,
-      metalness: 0.55,
+      metalness: 0.62,
       roughness: 0.18,
-      clearcoat: 1.0,
-      clearcoatRoughness: 0.08,
-      envMapIntensity: 1.4,
+      envMapIntensity: 1.35,
     });
-    const goggleVisorMat = new THREE.MeshPhysicalMaterial({
+    const goggleVisorMat = new THREE.MeshStandardMaterial({
       color: 0x38bdf8,
-      metalness: 0.88,
-      roughness: 0.06,
-      clearcoat: 1.0,
-      envMapIntensity: 1.6,
+      metalness: 0.9,
+      roughness: 0.08,
+      envMapIntensity: 1.5,
     });
     this.ownedMaterials.push(bootMat, gloveMat, helmetShellMat, goggleVisorMat);
 
@@ -238,13 +249,14 @@ export class CameraAndPOVRig {
       ])
     );
 
-    // Articulated athletic legs (merged thigh+shin + merged boot/buckle)
     const buildLeg = (side: number, legGroup: THREE.Group) => {
       const legMesh = new THREE.Mesh(legGeo, this.suitSecondaryMat);
-      legMesh.castShadow = true;
+      legMesh.castShadow = castShadows;
+      this.shadowMeshes.push(legMesh);
 
       const boot = new THREE.Mesh(bootGeo, bootMat);
-      boot.castShadow = true;
+      boot.castShadow = castShadows;
+      this.shadowMeshes.push(boot);
 
       legGroup.position.set(side * 0.14, 0, 0);
       legGroup.add(legMesh, boot);
@@ -252,7 +264,6 @@ export class CameraAndPOVRig {
     buildLeg(-1, this.leftLeg);
     buildLeg(1, this.rightLeg);
 
-    // Sculpted athletic jacket torso (merged chest + shoulders + collar) and combined accent trim
     const torsoPrimaryGeo = this.trackGeo(
       mergeGeometries([
         bakePart(new THREE.CapsuleGeometry(0.185, 0.34, 6, 12), [0, 1.15, 0.02], [0, 0, 0], [1.22, 1.0, 0.72]),
@@ -261,7 +272,8 @@ export class CameraAndPOVRig {
       ])
     );
     const torsoPrimaryMesh = new THREE.Mesh(torsoPrimaryGeo, this.suitPrimaryMat);
-    torsoPrimaryMesh.castShadow = true;
+    torsoPrimaryMesh.castShadow = castShadows;
+    this.shadowMeshes.push(torsoPrimaryMesh);
 
     const torsoAccentGeo = this.trackGeo(
       mergeGeometries([
@@ -273,13 +285,13 @@ export class CameraAndPOVRig {
 
     this.torsoGroup.add(torsoPrimaryMesh, torsoAccentMesh);
 
-    // Aerodynamic ski helmet + panoramic mirrored goggles
     const helmetShell = new THREE.Mesh(
-      this.trackGeo(new THREE.SphereGeometry(0.145, 16, 14)),
+      this.trackGeo(new THREE.SphereGeometry(0.145, 14, 12)),
       helmetShellMat
     );
     helmetShell.scale.set(0.95, 1.04, 1.08);
-    helmetShell.castShadow = true;
+    helmetShell.castShadow = castShadows;
+    this.shadowMeshes.push(helmetShell);
 
     const visor = new THREE.Mesh(
       this.trackGeo(new THREE.BoxGeometry(0.225, 0.082, 0.125)),
@@ -298,7 +310,6 @@ export class CameraAndPOVRig {
     );
     const gloveGeo = this.trackGeo(new THREE.CapsuleGeometry(0.038, 0.06, 5, 8));
 
-    // Arms + Gloves + Correctly-Oriented Carbon Ski Poles (tip trails backward/downward)
     const buildArm = (
       side: number,
       armGroup: THREE.Group,
@@ -306,14 +317,14 @@ export class CameraAndPOVRig {
       assignParts: (sleeve: THREE.Mesh, glove: THREE.Mesh) => void
     ) => {
       const sleeve = new THREE.Mesh(sleeveGeo, this.suitPrimaryMat);
-      sleeve.castShadow = true;
+      sleeve.castShadow = castShadows;
+      this.shadowMeshes.push(sleeve);
 
       const glove = new THREE.Mesh(gloveGeo, gloveMat);
       glove.rotation.x = Math.PI / 2;
       glove.position.set(0, -0.16, -0.4);
       assignParts(sleeve, glove);
 
-      // Grip sits at y=0 in poleHolder; tip/basket hangs down to y=-1.16 and tilts BACKWARD (+Z) & OUTWARD
       poleHolder.position.set(0, -0.16, -0.41);
       poleHolder.rotation.set(-0.62, 0, side * 0.22);
 
@@ -347,9 +358,29 @@ export class CameraAndPOVRig {
     );
   }
 
+  applyGraphics(preset: GraphicsPreset): void {
+    const cfg = GRAPHICS_PRESETS[preset];
+    this.enableExtraLights = cfg.enableExtraNightLights;
+    const prevFrost = this.enableFrostShader;
+    this.enableFrostShader = cfg.enableFrostShader;
+
+    for (const m of this.shadowMeshes) {
+      m.castShadow = cfg.shadows;
+    }
+
+    const isNight =
+      this.currentTimeOfDay === 'noite-tenebrosa' || this.currentTimeOfDay === 'noite-iluminada';
+    this.headlampFillLight.visible = isNight && this.enableExtraLights;
+
+    if (prevFrost !== this.enableFrostShader) {
+      this.setEquipmentAndApparel(this.currentEquipment, this.currentApparel);
+    }
+  }
+
   setEquipmentAndApparel(equipment: EquipmentItem, apparel: ApparelItem): void {
+    this.currentEquipment = equipment;
+    this.currentApparel = apparel;
     this.suitPrimaryMat.color.set(apparel.primaryColor);
-    this.suitPrimaryMat.sheenColor.set(apparel.accentColor);
     this.suitSecondaryMat.color.set(apparel.secondaryColor);
     this.suitAccentMat.color.set(apparel.accentColor);
 
@@ -377,38 +408,50 @@ export class CameraAndPOVRig {
     }
 
     const fb = sharedModelLoader.getImmediateFallback(equipment.modelFile);
-    tintEquipmentInstance(fb, equipment.accentColor, equipment.category);
+    tintEquipmentInstance(fb, equipment.accentColor, equipment.category, this.enableFrostShader);
     fb.position.y = 0.025;
     this.gearSlot.add(fb);
 
     void sharedModelLoader.getInstance(equipment.modelFile).then((loaded) => {
       if (token !== this.gearToken) return;
       this.gearSlot.remove(fb);
-      tintEquipmentInstance(loaded, equipment.accentColor, equipment.category);
+      tintEquipmentInstance(
+        loaded,
+        equipment.accentColor,
+        equipment.category,
+        this.enableFrostShader
+      );
       loaded.position.y = 0.025;
       this.gearSlot.add(loaded);
     });
   }
 
   setTimeOfDay(timeOfDay: TimeOfDay): void {
+    this.currentTimeOfDay = timeOfDay;
     if (timeOfDay === 'noite-tenebrosa') {
+      this.helmetSpot.visible = true;
       this.helmetSpot.intensity = 38;
       this.helmetSpot.distance = 230;
       this.helmetSpot.angle = Math.PI / 4.2;
       this.helmetSpot.penumbra = 0.84;
       this.helmetSpot.decay = 0.72;
+      this.headlampFillLight.visible = this.enableExtraLights;
       this.headlampFillLight.intensity = 1.1;
       this.beamAlpha = 0.14;
     } else if (timeOfDay === 'noite-iluminada') {
+      this.helmetSpot.visible = true;
       this.helmetSpot.intensity = 24;
       this.helmetSpot.distance = 135;
       this.helmetSpot.angle = Math.PI / 3.8;
       this.helmetSpot.penumbra = 0.84;
       this.helmetSpot.decay = 0.78;
+      this.headlampFillLight.visible = this.enableExtraLights;
       this.headlampFillLight.intensity = 0.85;
       this.beamAlpha = 0.04;
     } else {
+      this.helmetSpot.visible = false;
       this.helmetSpot.intensity = 0;
+      this.headlampFillLight.visible = false;
       this.headlampFillLight.intensity = 0;
       this.beamAlpha = 0;
     }
@@ -574,8 +617,8 @@ export class CameraAndPOVRig {
         .copy(this.tmpDesiredPos)
         .addScaledVector(this.tmpHorizFwd, 24 * 0.34)
         .addScaledVector(this.tmpTanFwd, 24 * 0.66)
-        .addScaledVector(this.tmpTanRight, -phys.leanAngle * 2.0)
-        .add(new THREE.Vector3(0, -2.55, 0));
+        .addScaledVector(this.tmpTanRight, -phys.leanAngle * 2.0);
+      this.tmpLookTarget.y -= 2.55;
 
       if (this.snapCameraNextFrame) {
         this.smoothCamPos.copy(this.tmpDesiredPos);
@@ -622,7 +665,7 @@ export class CameraAndPOVRig {
     }
 
     // Far-reaching canyon headlamp + crisp foreground ski fill + volumetric POV beam cone
-    if (this.helmetSpot.intensity > 0.1) {
+    if (this.helmetSpot.visible && this.helmetSpot.intensity > 0.1) {
       this.helmetSpot.position
         .copy(phys.pos)
         .addScaledVector(this.tmpUp, 1.58)
@@ -634,10 +677,12 @@ export class CameraAndPOVRig {
         .addScaledVector(this.tmpUp, -0.5);
       this.helmetTarget.updateMatrixWorld();
 
-      this.headlampFillLight.position
-        .copy(phys.pos)
-        .addScaledVector(this.tmpUp, 0.85)
-        .addScaledVector(this.tmpTanFwd, 0.5);
+      if (this.headlampFillLight.visible) {
+        this.headlampFillLight.position
+          .copy(phys.pos)
+          .addScaledVector(this.tmpUp, 0.85)
+          .addScaledVector(this.tmpTanFwd, 0.5);
+      }
 
       const showBeam = this.beamAlpha > 0.01 && this.mode === 'pov';
       this.headlampBeamMesh.visible = showBeam;

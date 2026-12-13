@@ -113,14 +113,12 @@ function createGhostMesh(name: string, colorHex: string): {
 
   const geos = getSharedRivalGeometries();
 
-  const jacketMat = new THREE.MeshPhysicalMaterial({
+  const jacketMat = new THREE.MeshStandardMaterial({
     color: colorHex,
     emissive: colorHex,
     emissiveIntensity: 0.16,
     roughness: 0.62,
     metalness: 0.12,
-    sheen: 0.7,
-    sheenColor: new THREE.Color(0xffffff),
   });
   const darkGearMat = new THREE.MeshStandardMaterial({
     color: 0x0f172a,
@@ -132,11 +130,10 @@ function createGhostMesh(name: string, colorHex: string): {
     metalness: 0.75,
     roughness: 0.25,
   });
-  const visorMat = new THREE.MeshPhysicalMaterial({
+  const visorMat = new THREE.MeshStandardMaterial({
     color: 0x38bdf8,
-    metalness: 0.85,
+    metalness: 0.88,
     roughness: 0.08,
-    clearcoat: 1.0,
   });
 
   bodyTilt.add(
@@ -172,6 +169,7 @@ export class MultiplayerManager {
   private tmpRight = new THREE.Vector3();
   private tmpNegFwd = new THREE.Vector3();
   private tmpMat = new THREE.Matrix4();
+  private tmpTargetPos = new THREE.Vector3();
 
   constructor(scene: THREE.Scene, world: ProceduralWorld, runConfig: RunConfig) {
     this.scene = scene;
@@ -361,10 +359,8 @@ export class MultiplayerManager {
           continue;
         }
         const localZ = g.snapshot.z - originZ;
-        g.mesh.position.lerp(
-          new THREE.Vector3(g.snapshot.x, g.snapshot.y - originY, localZ),
-          0.35
-        );
+        this.tmpTargetPos.set(g.snapshot.x, g.snapshot.y - originY, localZ);
+        g.mesh.position.lerp(this.tmpTargetPos, 0.35);
         this.alignRivalToSlope(g, g.snapshot.x, localZ, g.snapshot.yaw, g.snapshot.lean);
       }
     }

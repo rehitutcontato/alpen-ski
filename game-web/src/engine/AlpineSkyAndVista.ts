@@ -1,5 +1,7 @@
 import * as THREE from 'three';
-import { TimeOfDay, WeatherType } from '../types/game';
+import { GRAPHICS_PRESETS } from '../data/catalog';
+import { GraphicsPreset, TimeOfDay, WeatherType } from '../types/game';
+import { AlpenTextureSuite } from './AlpenVfxAndPost';
 
 interface AtmospherePalette {
   zenith: number;
@@ -166,13 +168,15 @@ function ridgedMtnNoise(x: number, z: number): number {
   return sum;
 }
 
-function createSkyMaterial(): THREE.ShaderMaterial {
+function createSkyMaterial(cloudTex: THREE.DataTexture): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     side: THREE.BackSide,
     depthWrite: false,
     fog: false,
     uniforms: {
       uTime: { value: 0 },
+      uCloudTex: { value: cloudTex },
+      uSkyDetail: { value: 2.0 },
       uSunDir: { value: new THREE.Vector3(-0.74, 0.39, -0.55).normalize() },
       uZenithColor: { value: new THREE.Color(0x0a3875) },
       uUpperSkyColor: { value: new THREE.Color(0x1e6bb8) },
@@ -197,6 +201,8 @@ function createSkyMaterial(): THREE.ShaderMaterial {
     `,
     fragmentShader: /* glsl */ `
       uniform float uTime;
+      uniform sampler2D uCloudTex;
+      uniform float uSkyDetail;
       uniform vec3 uSunDir;
       uniform vec3 uZenithColor;
       uniform vec3 uUpperSkyColor;
@@ -220,34 +226,6 @@ function createSkyMaterial(): THREE.ShaderMaterial {
         return fract((p.x + p.y) * p.z);
       }
 
-      float hash21(vec2 p) {
-        p = fract(p * vec2(123.34, 456.21));
-        p += dot(p, p + 45.32);
-        return fract(p.x * p.y);
-      }
-
-      float noise2(vec2 p) {
-        vec2 i = floor(p);
-        vec2 f = fract(p);
-        vec2 u = f * f * (3.0 - 2.0 * f);
-        float a = hash21(i);
-        float b = hash21(i + vec2(1.0, 0.0));
-        float c = hash21(i + vec2(0.0, 1.0));
-        float d = hash21(i + vec2(1.0, 1.0));
-        return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
-      }
-
-      float fbm2(vec2 p) {
-        float v = 0.0;
-        float a = 0.5;
-        for (int i = 0; i < 4; i++) {
-          v += a * noise2(p);
-          p = p * 2.07 + vec2(17.1, 31.7);
-          a *= 0.5;
-        }
-        return v;
-      }
-
       void main() {
         vec3 dir = normalize(vWorldDir + vec3(1e-5));
         float y = dir.y;
@@ -266,11 +244,11 @@ function createSkyMaterial(): THREE.ShaderMaterial {
         sky += uSunHaloColor * (halo + wideGlow) * (1.0 - uBlizzardMix * 0.72);
         sky = mix(sky, uSunDiscColor, disc * (1.0 - uBlizzardMix * 0.85));
 
-        // Subtle diagonal Milky Way star-dust band on clear night skies
-        if (uStarStrength > 0.4 && y > -0.02) {
+        // Subtle diagonal Milky Way star-dust band (pre-baked noise texture)
+        if (uSkyDetail > 1.5 && uStarStrength > 0.4 && y > -0.02) {
           float milkyAxis = abs(dir.x * 0.62 - dir.y * 0.58 + dir.z * 0.52);
           float bandMask = (1.0 - smoothstep(0.04, 0.34, milkyAxis)) * smoothstep(0.02, 0.22, y);
-          float mwNoise = fbm2(dir.xz * 3.8 + vec2(dir.y * 4.2, 2.7));
+          float mwNoise = texture2D(uCloudTex, dir.xz * 0.65 + vec2(dir.y * 0.72, 0.45)).r;
           float mwRift = smoothstep(0.32, 0.78, mwNoise);
           float mwStrength = bandMask * mwRift * uStarStrength * (1.0 - uBlizzardMix * 0.92);
           sky += mix(vec3(0.06, 0.11, 0.22), vec3(0.16, 0.26, 0.42), mwRift) * mwStrength * 0.75;
@@ -279,7 +257,7 @@ function createSkyMaterial(): THREE.ShaderMaterial {
         // Procedural alpine stars at night
         if (uStarStrength > 0.01 && y > -0.02) {
           float starVis = smoothstep(-0.01, 0.16, y) * uStarStrength * (1.0 - uBlizzardMix * 0.9);
-          vec3 gridFine = dir * 240.0;
+          vec3 gridFine = dir * 210.0;
           vec3 cellFine = floor(gridFine);
           vec3 fracFine = fract(gridFine) - 0.5;
           float rnd = hash31(cellFine);
@@ -289,24 +267,29 @@ function createSkyMaterial(): THREE.ShaderMaterial {
             float star = smoothstep(0.32, 0.02, d) * twinkle;
             sky += vec3(0.88, 0.94, 1.0) * star * starVis * 1.35;
           }
-          // Brighter landmark stars
-          vec3 gridCoarse = dir * 95.0;
-          vec3 cellCoarse = floor(gridCoarse);
-          vec3 fracCoarse = fract(gridCoarse) - 0.5;
-          float rnd2 = hash31(cellCoarse + 41.3);
-          if (rnd2 > 0.985) {
-            float d2 = length(fracCoarse);
-            float star2 = smoothstep(0.28, 0.01, d2);
-            sky += vec3(0.95, 0.97, 1.0) * star2 * starVis * 1.85;
+          if (uSkyDetail > 0.5) {
+            vec3 gridCoarse = dir * 92.0;
+            vec3 cellCoarse = floor(gridCoarse);
+            vec3 fracCoarse = fract(gridCoarse) - 0.5;
+            float rnd2 = hash31(cellCoarse + 41.3);
+            if (rnd2 > 0.985) {
+              float d2 = length(fracCoarse);
+              float star2 = smoothstep(0.28, 0.01, d2);
+              sky += vec3(0.95, 0.97, 1.0) * star2 * starVis * 1.85;
+            }
           }
         }
 
-        // High-altitude cirrus clouds above horizon
-        if (y > 0.015) {
-          vec2 cloudUv = dir.xz / (y + 0.16) * 0.85 + vec2(uTime * 0.0035, -uTime * 0.002);
-          float c1 = fbm2(cloudUv);
-          float c2 = fbm2(cloudUv * 2.2 - vec2(4.3, 1.8));
-          float cloudMask = smoothstep(0.46, 0.78, c1 * 0.72 + c2 * 0.28);
+        // High-altitude cirrus clouds above horizon (pre-baked cloud FBM texture)
+        if (uSkyDetail > 0.5 && y > 0.015) {
+          vec2 cloudUv = dir.xz / (y + 0.16) * 0.14 + vec2(uTime * 0.0012, -uTime * 0.0007);
+          vec2 cTex = texture2D(uCloudTex, cloudUv).rg;
+          float cloudVal = cTex.r * 0.72 + cTex.g * 0.28;
+          if (uSkyDetail > 1.5) {
+            float cDetail = texture2D(uCloudTex, cloudUv * 2.15 - vec2(0.37, 0.19)).g;
+            cloudVal = cloudVal * 0.74 + cDetail * 0.26;
+          }
+          float cloudMask = smoothstep(0.46, 0.78, cloudVal);
           float bandFade = smoothstep(0.015, 0.08, y) * (1.0 - smoothstep(0.42, 0.88, y));
           float sunEdge = pow(max(0.0001, sunDot), 4.0);
           vec3 cCol = mix(uCloudTint, uCloudHighlight, clamp(0.25 + sunEdge * 0.85, 0.0, 1.0));
@@ -421,10 +404,15 @@ function createMountainRingGeometry(
   return geo;
 }
 
-function createMountainMaterial(hazeMixDefault: number): THREE.ShaderMaterial {
+function createMountainMaterial(
+  hazeMixDefault: number,
+  detailTex: THREE.DataTexture
+): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     fog: false,
     uniforms: {
+      uDetailTex: { value: detailTex },
+      uDetailMode: { value: 2.0 },
       uSunDir: { value: new THREE.Vector3(-0.74, 0.39, -0.55).normalize() },
       uSnowColor: { value: new THREE.Color(0xf8fbff) },
       uRockColor: { value: new THREE.Color(0x1f2a38) },
@@ -446,6 +434,8 @@ function createMountainMaterial(hazeMixDefault: number): THREE.ShaderMaterial {
       }
     `,
     fragmentShader: /* glsl */ `
+      uniform sampler2D uDetailTex;
+      uniform float uDetailMode;
       uniform vec3 uSunDir;
       uniform vec3 uSnowColor;
       uniform vec3 uRockColor;
@@ -458,64 +448,34 @@ function createMountainMaterial(hazeMixDefault: number): THREE.ShaderMaterial {
       varying vec3 vLocalPos;
       varying float vHeightNorm;
 
-      float hash21(vec2 p) {
-        p = fract(p * vec2(127.1, 311.7));
-        p += dot(p, p + 34.12);
-        return fract(p.x * p.y);
-      }
-
-      float vnoise(vec2 p) {
-        vec2 i = floor(p);
-        vec2 f = fract(p);
-        vec2 u = f * f * (3.0 - 2.0 * f);
-        return mix(
-          mix(hash21(i), hash21(i + vec2(1.0, 0.0)), u.x),
-          mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), u.x),
-          u.y
-        );
-      }
-
-      float fbmRot(vec2 p) {
-        float v = 0.0;
-        float a = 0.5;
-        mat2 m = mat2(0.80, -0.60, 0.60, 0.80);
-        for (int i = 0; i < 4; i++) {
-          v += a * vnoise(p);
-          p = m * p * 2.04 + vec2(11.7, 23.3);
-          a *= 0.5;
-        }
-        return v;
-      }
-
-      float ridgedRock(vec2 p) {
-        float v = 0.0;
-        float a = 0.55;
-        mat2 m = mat2(0.80, -0.60, 0.60, 0.80);
-        for (int i = 0; i < 3; i++) {
-          float n = 1.0 - abs(vnoise(p) * 2.0 - 1.0);
-          v += a * n * n;
-          p = m * p * 2.12 + vec2(7.3, 19.1);
-          a *= 0.48;
-        }
-        return v;
-      }
-
       void main() {
         vec3 baseN = normalize(vWorldNormal + vec3(1e-5));
-        float az = atan(vLocalPos.z, vLocalPos.x);
-        vec2 gullyUv = vec2(az * 24.0, vLocalPos.y * 0.0042);
-        float couloir = ridgedRock(gullyUv);
-        float crag = fbmRot(vec2(az * 46.0 + vLocalPos.y * 0.005, vLocalPos.y * 0.011));
-        float strata = fbmRot(vec2(az * 10.0, vLocalPos.y * 0.020 + couloir * 0.9));
+        vec3 N = baseN;
+        float couloir = 0.5;
+        float crag = 0.5;
+        float strata = 0.5;
 
-        float bx = ridgedRock(gullyUv + vec2(0.06, 0.0)) - couloir;
-        float by = ridgedRock(gullyUv + vec2(0.0, 0.06)) - couloir;
-        vec3 N = normalize(baseN + vec3(-bx * 0.28, -by * 0.14, bx * 0.18) + vec3(1e-5));
+        if (uDetailMode > 0.5) {
+          float az = atan(vLocalPos.z, vLocalPos.x);
+          vec2 gullyUv = vec2(az * 2.2, vLocalPos.y * 0.0014);
+          vec4 d1 = texture2D(uDetailTex, gullyUv);
+          couloir = d1.b;
+          strata = d1.g;
+          crag = d1.r;
+
+          if (uDetailMode > 1.5) {
+            vec4 d2 = texture2D(uDetailTex, gullyUv * 2.4 + vec2(0.18, 0.31));
+            crag = d2.g;
+            float bx = (d2.b - couloir) * 0.24;
+            float by = (d2.r - strata) * 0.14;
+            N = normalize(baseN + vec3(-bx, -by, bx * 0.65) + vec3(1e-5));
+          }
+        }
 
         vec3 L = normalize(vec3(uSunDir.x, max(0.28, uSunDir.y), abs(uSunDir.z) * 0.56) + vec3(1e-5));
         vec3 V = normalize(-vLocalPos + vec3(1e-5));
 
-        float snowMask = smoothstep(0.56, 0.76, N.y + (couloir - 0.50) * 0.28 + (vHeightNorm - 0.48) * 0.16);
+        float snowMask = smoothstep(0.56, 0.76, N.y + (couloir - 0.50) * 0.26 + (vHeightNorm - 0.48) * 0.16);
         vec3 rockTint = uRockColor * (0.76 + 0.36 * strata) * (0.82 + 0.32 * crag);
         vec3 albedo = mix(rockTint, uSnowColor, snowMask);
 
@@ -573,7 +533,7 @@ function createValleyFloorMaterial(): THREE.ShaderMaterial {
   });
 }
 
-function createCloudSeaMaterial(): THREE.ShaderMaterial {
+function createCloudSeaMaterial(cloudTex: THREE.DataTexture): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
@@ -581,6 +541,7 @@ function createCloudSeaMaterial(): THREE.ShaderMaterial {
     side: THREE.DoubleSide,
     uniforms: {
       uTime: { value: 0 },
+      uCloudTex: { value: cloudTex },
       uDarkColor: { value: new THREE.Color(0xa2c0e0) },
       uBrightColor: { value: new THREE.Color(0xf8fbff) },
       uAlpha: { value: 0.78 },
@@ -590,27 +551,11 @@ function createCloudSeaMaterial(): THREE.ShaderMaterial {
       varying vec2 vUvPos;
       varying float vBillowCrest;
 
-      float hash21v(vec2 p) {
-        p = fract(p * vec2(234.34, 435.345));
-        p += dot(p, p + 34.23);
-        return fract(p.x * p.y);
-      }
-      float noise2v(vec2 p) {
-        vec2 i = floor(p);
-        vec2 f = fract(p);
-        vec2 u = f * f * (3.0 - 2.0 * f);
-        return mix(
-          mix(hash21v(i), hash21v(i + vec2(1.0, 0.0)), u.x),
-          mix(hash21v(i + vec2(0.0, 1.0)), hash21v(i + vec2(1.0, 1.0)), u.x),
-          u.y
-        );
-      }
-
       void main() {
         vec3 pos = position;
-        vec2 p = pos.xz * 0.0024 + vec2(uTime * 0.006, -uTime * 0.004);
-        float b = noise2v(p) * 0.65 + noise2v(p * 2.1 + vec2(5.1, 3.7)) * 0.35;
-        pos.y += (b - 0.5) * 44.0;
+        vec2 p = pos.xz * 0.0028 + vec2(uTime * 0.012, -uTime * 0.008);
+        float b = 0.5 + 0.32 * sin(p.x) * cos(p.y) + 0.18 * sin(p.x * 2.1 + p.y * 1.7);
+        pos.y += (b - 0.5) * 40.0;
         vUvPos = pos.xz;
         vBillowCrest = b;
         gl_Position = projectionMatrix * modelViewMatrix * vec4(pos, 1.0);
@@ -618,36 +563,20 @@ function createCloudSeaMaterial(): THREE.ShaderMaterial {
     `,
     fragmentShader: /* glsl */ `
       uniform float uTime;
+      uniform sampler2D uCloudTex;
       uniform vec3 uDarkColor;
       uniform vec3 uBrightColor;
       uniform float uAlpha;
       varying vec2 vUvPos;
       varying float vBillowCrest;
 
-      float hash21(vec2 p) {
-        p = fract(p * vec2(234.34, 435.345));
-        p += dot(p, p + 34.23);
-        return fract(p.x * p.y);
-      }
-
-      float noise2(vec2 p) {
-        vec2 i = floor(p);
-        vec2 f = fract(p);
-        vec2 u = f * f * (3.0 - 2.0 * f);
-        return mix(
-          mix(hash21(i), hash21(i + vec2(1.0, 0.0)), u.x),
-          mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), u.x),
-          u.y
-        );
-      }
-
       void main() {
         float r = length(vUvPos);
         float radialFade = smoothstep(420.0, 740.0, r) * (1.0 - smoothstep(2000.0, 2600.0, r));
-        vec2 p = vUvPos * 0.0024 + vec2(uTime * 0.007, -uTime * 0.004);
-        float fineN = noise2(p * 2.1 + vec2(9.2, 5.7));
-        float n = vBillowCrest * 0.62 + fineN * 0.38;
-        float billow = smoothstep(0.26, 0.76, n);
+        vec2 uv = vUvPos * 0.00055 + vec2(uTime * 0.0018, -uTime * 0.0011);
+        float fineN = texture2D(uCloudTex, uv).r;
+        float n = vBillowCrest * 0.55 + fineN * 0.45;
+        float billow = smoothstep(0.28, 0.76, n);
         vec3 col = mix(uDarkColor, uBrightColor, smoothstep(0.36, 0.80, n));
         float alpha = radialFade * billow * uAlpha;
         if (alpha < 0.01) discard;
@@ -679,38 +608,38 @@ export class AlpineSkyAndVista {
   private currentTime: TimeOfDay = 'dia';
   private currentWeather: WeatherType = 'sol';
 
-  constructor(scene: THREE.Scene) {
+  constructor(scene: THREE.Scene, texSuite: AlpenTextureSuite, preset: GraphicsPreset = 'alto') {
     this.scene = scene;
 
     // Positive renderOrder after terrain (0) enables Early-Z occlusion for ~75% of distant/sky pixels!
-    const skyGeo = new THREE.SphereGeometry(5200, 36, 20);
-    this.skyMat = createSkyMaterial();
+    const skyGeo = new THREE.SphereGeometry(5200, 28, 16);
+    this.skyMat = createSkyMaterial(texSuite.cloudNoiseTex);
     this.skyMesh = new THREE.Mesh(skyGeo, this.skyMat);
     this.skyMesh.renderOrder = 3;
     this.skyMesh.frustumCulled = false;
 
-    const farGeo = createMountainRingGeometry(2050, 4050, 22, 260, 1260, 18.4, -180);
-    this.farMassifMat = createMountainMaterial(0.28);
+    const farGeo = createMountainRingGeometry(2050, 4050, 12, 160, 1260, 18.4, -180);
+    this.farMassifMat = createMountainMaterial(0.28, texSuite.snowDetailTex);
     this.farMassifMesh = new THREE.Mesh(farGeo, this.farMassifMat);
     this.farMassifMesh.renderOrder = 2;
     this.farMassifMesh.frustumCulled = false;
 
-    const midGeo = createMountainRingGeometry(740, 2050, 18, 200, 740, 4.2, -230);
-    this.midMassifMat = createMountainMaterial(0.12);
+    const midGeo = createMountainRingGeometry(740, 2050, 12, 128, 740, 4.2, -230);
+    this.midMassifMat = createMountainMaterial(0.12, texSuite.snowDetailTex);
     this.midMassifMesh = new THREE.Mesh(midGeo, this.midMassifMat);
     this.midMassifMesh.renderOrder = 1;
     this.midMassifMesh.frustumCulled = false;
 
-    const floorGeo = new THREE.RingGeometry(340, 3600, 64, 4);
+    const floorGeo = new THREE.RingGeometry(340, 3600, 48, 3);
     floorGeo.rotateX(-Math.PI / 2);
     this.valleyFloorMat = createValleyFloorMaterial();
     this.valleyFloorMesh = new THREE.Mesh(floorGeo, this.valleyFloorMat);
     this.valleyFloorMesh.renderOrder = 4;
     this.valleyFloorMesh.frustumCulled = false;
 
-    const cloudGeo = new THREE.RingGeometry(380, 2650, 80, 10);
+    const cloudGeo = new THREE.RingGeometry(380, 2650, 56, 6);
     cloudGeo.rotateX(-Math.PI / 2);
-    this.cloudSeaMat = createCloudSeaMaterial();
+    this.cloudSeaMat = createCloudSeaMaterial(texSuite.cloudNoiseTex);
     this.cloudSeaMesh = new THREE.Mesh(cloudGeo, this.cloudSeaMat);
     this.cloudSeaMesh.renderOrder = 5;
     this.cloudSeaMesh.frustumCulled = false;
@@ -723,6 +652,17 @@ export class AlpineSkyAndVista {
       this.cloudSeaMesh
     );
     this.scene.add(this.root);
+    this.applyGraphics(preset);
+  }
+
+  applyGraphics(preset: GraphicsPreset): void {
+    const cfg = GRAPHICS_PRESETS[preset];
+    const detailMode = preset === 'ultra' || preset === 'alto' ? 2.0 : preset === 'medio' ? 1.0 : 0.0;
+    this.midMassifMat.uniforms.uDetailMode.value = detailMode;
+    this.farMassifMat.uniforms.uDetailMode.value = detailMode;
+    this.skyMat.uniforms.uSkyDetail.value = detailMode;
+    this.cloudSeaMesh.visible = cfg.enableCloudSea;
+    this.valleyFloorMesh.visible = preset !== 'potato';
   }
 
   applyAtmosphere(time: TimeOfDay, weather: WeatherType, sunDir: THREE.Vector3): void {

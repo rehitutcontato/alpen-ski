@@ -298,63 +298,88 @@ function scallopSpruceCone(geo: THREE.ConeGeometry, height: number, radialMag: n
   }
 }
 
-let cachedImmediatePineParts: PineInstancingParts | null = null;
+export type PineLodLevel = 'high' | 'medium' | 'low';
+
+const cachedPinePartsByLod: Partial<Record<PineLodLevel, PineInstancingParts>> = {};
+
+export function getPinePartsForLod(lod: PineLodLevel): PineInstancingParts {
+  let cached = cachedPinePartsByLod[lod];
+  if (!cached) {
+    const scale = TARGET_DIMENSIONS['alpine-pine.glb'] / 4.32; // ~2.22x so trees match ~9.6m alpine pines
+
+    const trunkRadial = lod === 'high' ? 7 : lod === 'medium' ? 6 : 5;
+    const rawTrunk = new THREE.CylinderGeometry(0.08 * scale, 0.27 * scale, 2.55 * scale, trunkRadial);
+    rawTrunk.translate(0, 1.275 * scale, 0);
+    const trunkGeo = mergeSimpleParts([rawTrunk]);
+    rawTrunk.dispose();
+
+    const foliageGeos: THREE.BufferGeometry[] = [];
+    const snowGeos: THREE.BufferGeometry[] = [];
+
+    const tiers =
+      lod === 'high'
+        ? [
+            { r0: 1.32, h: 1.15, z0: 0.72 },
+            { r0: 1.12, h: 1.08, z0: 1.42 },
+            { r0: 0.90, h: 1.0, z0: 2.1 },
+            { r0: 0.66, h: 0.92, z0: 2.74 },
+            { r0: 0.40, h: 0.84, z0: 3.35 },
+          ]
+        : lod === 'medium'
+          ? [
+              { r0: 1.32, h: 1.48, z0: 0.74 },
+              { r0: 0.95, h: 1.35, z0: 1.85 },
+              { r0: 0.56, h: 1.22, z0: 2.95 },
+            ]
+          : [
+              { r0: 1.32, h: 1.95, z0: 0.78 },
+              { r0: 0.78, h: 1.85, z0: 2.35 },
+            ];
+
+    const coneSegs = lod === 'high' ? 10 : lod === 'medium' ? 7 : 5;
+    const applyScallop = lod !== 'low';
+
+    tiers.forEach((t, idx) => {
+      const fHeight = t.h * scale;
+      const fg = new THREE.ConeGeometry(t.r0 * scale, fHeight, coneSegs, 1);
+      if (applyScallop) scallopSpruceCone(fg, fHeight, 0.24, 0.16);
+      fg.rotateY(idx * 0.52);
+      fg.translate(0, (t.z0 + t.h * 0.5) * scale, 0);
+      foliageGeos.push(fg);
+
+      const sHeight = t.h * 0.42 * scale;
+      const sg = new THREE.ConeGeometry(t.r0 * 0.94 * scale, sHeight, coneSegs, 1);
+      if (applyScallop) scallopSpruceCone(sg, sHeight, 0.22, 0.14);
+      sg.rotateY(idx * 0.52);
+      sg.translate(0, (t.z0 + t.h * 0.74) * scale, 0);
+      snowGeos.push(sg);
+    });
+
+    const foliageGeo = mergeSimpleParts(foliageGeos);
+    const snowGeo = mergeSimpleParts(snowGeos);
+    for (const g of foliageGeos) g.dispose();
+    for (const g of snowGeos) g.dispose();
+
+    cached = { trunkGeo, foliageGeo, snowGeo };
+    cachedPinePartsByLod[lod] = cached;
+  }
+
+  return {
+    trunkGeo: cached.trunkGeo.clone(),
+    foliageGeo: cached.foliageGeo.clone(),
+    snowGeo: cached.snowGeo.clone(),
+  };
+}
 
 export function getImmediatePineParts(): PineInstancingParts {
-  if (cachedImmediatePineParts) return cachedImmediatePineParts;
-
-  const scale = TARGET_DIMENSIONS['alpine-pine.glb'] / 4.32; // ~2.22x so trees match ~9.6m alpine pines
-
-  const rawTrunk = new THREE.CylinderGeometry(0.08 * scale, 0.27 * scale, 2.55 * scale, 8);
-  rawTrunk.translate(0, 1.275 * scale, 0);
-  const trunkGeo = mergeSimpleParts([rawTrunk]);
-  rawTrunk.dispose();
-
-  const foliageGeos: THREE.BufferGeometry[] = [];
-  const snowGeos: THREE.BufferGeometry[] = [];
-  const tiers = [
-    { r0: 1.32, h: 1.05, z0: 0.72 },
-    { r0: 1.16, h: 1.0, z0: 1.26 },
-    { r0: 0.98, h: 0.94, z0: 1.78 },
-    { r0: 0.8, h: 0.88, z0: 2.28 },
-    { r0: 0.62, h: 0.82, z0: 2.75 },
-    { r0: 0.44, h: 0.76, z0: 3.19 },
-    { r0: 0.26, h: 0.68, z0: 3.6 },
-  ];
-
-  tiers.forEach((t, idx) => {
-    const fHeight = t.h * scale;
-    const fg = new THREE.ConeGeometry(t.r0 * scale, fHeight, 14, 1);
-    scallopSpruceCone(fg, fHeight, 0.24, 0.16);
-    fg.rotateY(idx * 0.44);
-    fg.translate(0, (t.z0 + t.h * 0.5) * scale, 0);
-    foliageGeos.push(fg);
-
-    const sHeight = t.h * 0.4 * scale;
-    const sg = new THREE.ConeGeometry(t.r0 * 0.94 * scale, sHeight, 14, 1);
-    scallopSpruceCone(sg, sHeight, 0.22, 0.14);
-    sg.rotateY(idx * 0.44);
-    sg.translate(0, (t.z0 + t.h * 0.76) * scale, 0);
-    snowGeos.push(sg);
-  });
-
-  const foliageGeo = mergeSimpleParts(foliageGeos);
-  const snowGeo = mergeSimpleParts(snowGeos);
-  for (const g of foliageGeos) g.dispose();
-  for (const g of snowGeos) g.dispose();
-
-  cachedImmediatePineParts = { trunkGeo, foliageGeo, snowGeo };
-  return {
-    trunkGeo: cachedImmediatePineParts.trunkGeo.clone(),
-    foliageGeo: cachedImmediatePineParts.foliageGeo.clone(),
-    snowGeo: cachedImmediatePineParts.snowGeo.clone(),
-  };
+  return getPinePartsForLod('high');
 }
 
 export function tintEquipmentInstance(
   root: THREE.Object3D,
   accentHex: string,
-  category: EquipmentCategory
+  category: EquipmentCategory,
+  enableFrostShader = true
 ): void {
   const accentColor = new THREE.Color(accentHex);
 
@@ -390,8 +415,8 @@ export function tintEquipmentInstance(
       cloned.envMapIntensity = 1.2;
     }
 
-    // Procedural alpine snow-frost dusting on top decks, tips & tail edges
-    const isTopDeck = !n.includes('binding');
+    // Procedural alpine snow-frost dusting on top decks, tips & tail edges (Ultra/Alto only)
+    const isTopDeck = enableFrostShader && !n.includes('binding');
     if (isTopDeck) {
       cloned.onBeforeCompile = (shader) => {
         shader.vertexShader =
@@ -664,22 +689,20 @@ export class ModelLoader {
         bakedGeo.applyMatrix4(gm.matrixWorld);
         let mat = (gm.material as THREE.Material).clone() as THREE.MeshStandardMaterial;
         if (gm.name.toLowerCase().includes('glass')) {
-          mat = new THREE.MeshPhysicalMaterial({
+          mat = new THREE.MeshStandardMaterial({
             color: 0x162b42,
-            metalness: 0.12,
-            roughness: 0.08,
-            clearcoat: 1.0,
-            clearcoatRoughness: 0.05,
+            metalness: 0.78,
+            roughness: 0.1,
             transparent: true,
-            opacity: 0.54,
-            envMapIntensity: 1.5,
+            opacity: 0.56,
+            envMapIntensity: 1.3,
           });
         } else {
           mat.envMapIntensity = 1.25;
         }
         const copyMesh = new THREE.Mesh(bakedGeo, mat);
         copyMesh.name = gm.name;
-        copyMesh.castShadow = true;
+        copyMesh.castShadow = false;
         copyMesh.receiveShadow = true;
         gondolaInner.add(copyMesh);
         gondolaRawBox.expandByObject(copyMesh);
@@ -718,13 +741,12 @@ export class ModelLoader {
   private createFallbackChairliftParts(targetHeight: number): ChairliftParts {
     const steelMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.85, roughness: 0.3 });
     const plinthMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.86 });
-    const glassMat = new THREE.MeshPhysicalMaterial({
+    const glassMat = new THREE.MeshStandardMaterial({
       color: 0x1e3a5f,
-      metalness: 0.15,
-      roughness: 0.08,
-      clearcoat: 1.0,
+      metalness: 0.78,
+      roughness: 0.1,
       transparent: true,
-      opacity: 0.52,
+      opacity: 0.54,
     });
 
     const pylonTemplate = new THREE.Group();

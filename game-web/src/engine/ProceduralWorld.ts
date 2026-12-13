@@ -9,7 +9,7 @@ import {
 } from '../types/game';
 import { GRAPHICS_PRESETS } from '../data/catalog';
 import { AlpenTextureSuite, createAlpenTextureSuite } from './AlpenVfxAndPost';
-import { getImmediatePineParts, sharedModelLoader } from './ModelLoader';
+import { getPinePartsForLod, PineLodLevel, sharedModelLoader } from './ModelLoader';
 
 export type SurfaceType = 'groomed' | 'ice' | 'powder' | 'crevasse';
 
@@ -64,6 +64,7 @@ export interface WorldStopZone {
 
 interface TerrainChunk {
   cz: number;
+  baseY: number;
   mesh: THREE.Mesh;
   geometry: THREE.BufferGeometry;
   treeIndices: number[];
@@ -159,6 +160,13 @@ class StaticInstancedBatch {
     }
   }
 
+  setReceiveShadow(receive: boolean): void {
+    this.receiveShadow = receive;
+    if (this.mesh) {
+      this.mesh.receiveShadow = receive;
+    }
+  }
+
   rebase(originY: number, originZ: number): void {
     if (!this.mesh) return;
     for (let i = 0; i < this.entries.length; i++) {
@@ -188,8 +196,8 @@ class StaticInstancedBatch {
 
 const CHUNK_W = 320;
 const CHUNK_L = 64;
-const SEG_X = 48;
-const SEG_Z = 16;
+const SEG_X = 36;
+const SEG_Z = 12;
 const REBASE_STEP = 1024;
 
 function hash2(x: number, z: number): number {
@@ -394,13 +402,30 @@ export class ProceduralWorld {
 
   private chunks = new Map<number, TerrainChunk>();
   private chunkPool: TerrainChunk[] = [];
-  private terrainMat: THREE.MeshStandardMaterial;
+  private terrainMat: THREE.MeshStandardMaterial | THREE.MeshLambertMaterial;
+  private terrainMaterials = new Map<
+    GraphicsPreset,
+    THREE.MeshStandardMaterial | THREE.MeshLambertMaterial
+  >();
+  private sharedTerrainUniforms: {
+    uSnowDetailTex: { value: THREE.DataTexture };
+    uSunDir: { value: THREE.Vector3 };
+    uSparkleStrength: { value: number };
+    uTime: { value: number };
+    uNightDarkness: { value: number };
+  };
 
   // 3-part synchronized instanced pine forest + grounded AO contact shadows
   private treeTrunkInstanced: THREE.InstancedMesh | null = null;
   private treeFoliageInstanced: THREE.InstancedMesh | null = null;
   private treeSnowInstanced: THREE.InstancedMesh | null = null;
   private treeShadowInstanced: THREE.InstancedMesh | null = null;
+  private treeTrunkStdMat: THREE.MeshStandardMaterial | null = null;
+  private treeTrunkLambMat: THREE.MeshLambertMaterial | null = null;
+  private treeFoliageStdMat: THREE.MeshStandardMaterial | null = null;
+  private treeFoliageLambMat: THREE.MeshLambertMaterial | null = null;
+  private treeSnowStdMat: THREE.MeshStandardMaterial | null = null;
+  private treeSnowLambMat: THREE.MeshLambertMaterial | null = null;
   private treeFoliageMat: THREE.MeshStandardMaterial | null = null;
   private treeShadowMat: THREE.MeshBasicMaterial | null = null;
   private treeCapacity = 900;
@@ -411,10 +436,29 @@ export class ProceduralWorld {
 
   // Instanced snow-capped alpine granite boulders
   private rockInstanced: THREE.InstancedMesh | null = null;
+  private rockStdMat: THREE.MeshStandardMaterial | null = null;
+  private rockLambMat: THREE.MeshLambertMaterial | null = null;
   private rockCapacity = 240;
   private rockMatrices: THREE.Matrix4[] = [];
   private rockSlotsUsed: boolean[] = [];
   private rockWorldCoords: Array<{ x: number; absZ: number }> = [];
+
+  private currentPineLod: PineLodLevel = 'high';
+  private currentTreeDensity = 0.8;
+  private lastPlayerLocalZ = 0;
+  private zeroMat = new THREE.Matrix4().makeScale(0, 0, 0);
+  private tmpDummy = new THREE.Object3D();
+  private tmpShDummy = new THREE.Object3D();
+  private tmpUpVec = new THREE.Vector3(0, 1, 0);
+  private tmpSlopeNorm = new THREE.Vector3();
+
+  // Pre-allocated chunk grid scratch buffers (avoids 5x getRawHeight + normal finite diffs)
+  private readonly gridCols = SEG_X + 3;
+  private readonly gridRows = SEG_Z + 3;
+  private chunkGridX = new Float32Array((SEG_X + 3) * (SEG_Z + 3));
+  private chunkGridY = new Float32Array((SEG_X + 3) * (SEG_Z + 3));
+  private chunkGridZ = new Float32Array((SEG_X + 3) * (SEG_Z + 3));
+  private chunkGridCenterX = new Float32Array(SEG_Z + 3);
 
   private gates: WorldGate[] = [];
   private bears: WorldBear[] = [];
@@ -492,6 +536,8 @@ export class ProceduralWorld {
   private nightEyeMaterials: THREE.Material[] = [];
   private chaser: {
     mesh: THREE.Group;
+    rimLight: THREE.PointLight;
+    eyeLight: THREE.PointLight;
     absZ: number;
     x: number;
     speed: number;
@@ -512,7 +558,10 @@ export class ProceduralWorld {
     this.scene = scene;
     this.runConfig = config;
     this.graphicsPreset = preset;
-    this.drawChunks = GRAPHICS_PRESETS[preset].drawDistanceChunks;
+    const cfg = GRAPHICS_PRESETS[preset];
+    this.drawChunks = cfg.drawDistanceChunks;
+    this.currentPineLod = cfg.pineLod;
+    this.currentTreeDensity = cfg.treeDensity;
 
     if (texSuite) {
       this.texSuite = texSuite;
@@ -521,11 +570,19 @@ export class ProceduralWorld {
       this.ownsTexSuite = true;
     }
 
+    this.sharedTerrainUniforms = {
+      uSnowDetailTex: { value: this.texSuite.snowDetailTex },
+      uSunDir: { value: this.sunDir.clone() },
+      uSparkleStrength: { value: 0.72 },
+      uTime: { value: 0 },
+      uNightDarkness: { value: 0 },
+    };
+
     this.scene.add(this.worldRoot);
     this.worldRoot.add(this.chunksRoot);
     this.worldRoot.add(this.propsRoot);
 
-    this.terrainMat = this.createTerrainMaterial();
+    this.terrainMat = this.getOrCreateTerrainMaterial(cfg.shaderTier);
 
     // Shared material kit
     this.floodPoolTex = createFloodlightPoolTexture();
@@ -603,16 +660,13 @@ export class ProceduralWorld {
     this.hemiLight = new THREE.HemisphereLight(0xd8ecff, 0x4d739e, 0.88);
     this.ambientLight = new THREE.AmbientLight(0xcbd5e1, 0.24);
     this.sunLight = new THREE.DirectionalLight(0xfff8eb, 2.35);
-    this.sunLight.castShadow = GRAPHICS_PRESETS[preset].shadows;
-    this.sunLight.shadow.mapSize.set(
-      GRAPHICS_PRESETS[preset].shadowSize,
-      GRAPHICS_PRESETS[preset].shadowSize
-    );
+    this.sunLight.castShadow = cfg.shadows;
+    this.sunLight.shadow.mapSize.set(cfg.shadowSize, cfg.shadowSize);
     this.sunLight.shadow.bias = -0.0005;
     this.sunLight.shadow.normalBias = 0.03;
     this.sunLight.shadow.camera.near = 5;
-    this.sunLight.shadow.camera.far = 230;
-    const d = 80;
+    this.sunLight.shadow.camera.far = 210;
+    const d = cfg.shadowFrustum;
     this.sunLight.shadow.camera.left = -d;
     this.sunLight.shadow.camera.right = d;
     this.sunLight.shadow.camera.top = d;
@@ -634,15 +688,15 @@ export class ProceduralWorld {
 
     this.chaletStoneBatch = new StaticInstancedBatch(chaletParts.stoneGeo, this.chaletStoneMat, {
       castShadow: shadows,
-      receiveShadow: true,
+      receiveShadow: shadows,
     });
     this.chaletWoodBatch = new StaticInstancedBatch(chaletParts.woodGeo, this.chaletWoodMat, {
       castShadow: shadows,
-      receiveShadow: true,
+      receiveShadow: shadows,
     });
     this.chaletRoofBatch = new StaticInstancedBatch(chaletParts.roofGeo, this.chaletRoofMat, {
       castShadow: shadows,
-      receiveShadow: true,
+      receiveShadow: shadows,
     });
     this.chaletWinBatch = new StaticInstancedBatch(chaletParts.windowGeo, this.chaletWindowMat);
 
@@ -695,55 +749,73 @@ export class ProceduralWorld {
     );
   }
 
-  private createTerrainMaterial(): THREE.MeshStandardMaterial {
-    const mat = new THREE.MeshStandardMaterial({
-      vertexColors: true,
-      roughness: 0.62,
-      metalness: 0.04,
-      envMapIntensity: 0.08,
-      flatShading: false,
-    });
+  private getOrCreateTerrainMaterial(
+    tier: GraphicsPreset
+  ): THREE.MeshStandardMaterial | THREE.MeshLambertMaterial {
+    const existing = this.terrainMaterials.get(tier);
+    if (existing) return existing;
 
-    mat.userData.uSnowDetailTex = { value: this.texSuite.snowDetailTex };
-    mat.userData.uSunDir = { value: this.sunDir.clone() };
-    mat.userData.uSparkleStrength = { value: 0.72 };
-    mat.userData.uTime = { value: 0 };
-    mat.userData.uNightDarkness = { value: 0 };
+    const u = this.sharedTerrainUniforms;
 
-    mat.onBeforeCompile = (shader) => {
-      shader.uniforms.uSnowDetailTex = mat.userData.uSnowDetailTex;
-      shader.uniforms.uSunDir = mat.userData.uSunDir;
-      shader.uniforms.uSparkleStrength = mat.userData.uSparkleStrength;
-      shader.uniforms.uTime = mat.userData.uTime;
-      shader.uniforms.uNightDarkness = mat.userData.uNightDarkness;
+    if (tier === 'potato') {
+      const mat = new THREE.MeshLambertMaterial({ vertexColors: true });
+      mat.onBeforeCompile = (shader) => {
+        shader.uniforms.uSunDir = u.uSunDir;
+        shader.uniforms.uNightDarkness = u.uNightDarkness;
 
-      shader.vertexShader =
-        'attribute vec4 aTerrainMeta;\n' +
-        'varying vec4 vTerrainMeta;\n' +
-        'varying vec3 vTerrainNorm;\n' +
-        'varying vec3 vViewWorldX;\n' +
-        'varying vec3 vViewWorldZ;\n' +
-        shader.vertexShader.replace(
-          '#include <begin_vertex>',
-          `#include <begin_vertex>
-           vTerrainMeta = aTerrainMeta;
-           vTerrainNorm = normalize(normal + vec3(1e-5));
-           vViewWorldX = normalize((viewMatrix * vec4(1.0, 0.0, 0.0, 0.0)).xyz + vec3(1e-5));
-           vViewWorldZ = normalize((viewMatrix * vec4(0.0, 0.0, 1.0, 0.0)).xyz + vec3(1e-5));`
-        );
+        shader.vertexShader =
+          'attribute vec4 aTerrainMeta;\nvarying vec4 vTerrainMeta;\nvarying vec3 vTerrainNorm;\n' +
+          shader.vertexShader.replace(
+            '#include <begin_vertex>',
+            `#include <begin_vertex>
+             vTerrainMeta = aTerrainMeta;
+             vTerrainNorm = normalize(normal + vec3(1e-5));`
+          );
 
-      shader.fragmentShader =
-        'uniform sampler2D uSnowDetailTex;\n' +
-        'uniform vec3 uSunDir;\n' +
-        'uniform float uSparkleStrength;\n' +
-        'uniform float uTime;\n' +
-        'uniform float uNightDarkness;\n' +
-        'varying vec4 vTerrainMeta;\n' +
-        'varying vec3 vTerrainNorm;\n' +
-        'varying vec3 vViewWorldX;\n' +
-        'varying vec3 vViewWorldZ;\n' +
-        shader.fragmentShader
-          .replace(
+        shader.fragmentShader =
+          'uniform vec3 uSunDir;\nuniform float uNightDarkness;\nvarying vec4 vTerrainMeta;\nvarying vec3 vTerrainNorm;\n' +
+          shader.fragmentShader.replace(
+            '#include <color_fragment>',
+            `#include <color_fragment>
+             float absLat = abs(vTerrainMeta.x);
+             float groomedZone = 1.0 - smoothstep(15.0, 20.5, absLat);
+             float corduroy = sin(vTerrainMeta.x * 24.0) * groomedZone * (1.0 - vTerrainMeta.w);
+             diffuseColor.rgb *= (0.985 + 0.015 * corduroy);
+
+             float cliffSlope = 1.0 - smoothstep(0.46, 0.64, vTerrainNorm.y);
+             float steepCliff = cliffSlope * smoothstep(48.0, 66.0, absLat);
+             if (steepCliff > 0.01) {
+               diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.32, 0.38, 0.46), steepCliff * 0.82);
+             }
+             float sunGraze = dot(normalize(vTerrainNorm + vec3(1e-5)), normalize(uSunDir + vec3(1e-5)));
+             float coolTrough = clamp(-sunGraze, 0.0, 1.0) * (1.0 - uNightDarkness * 0.85);
+             diffuseColor.rgb *= mix(vec3(1.0), vec3(0.87, 0.93, 1.0), coolTrough * 0.25);`
+          );
+      };
+      mat.customProgramCacheKey = () => 'alpen-terrain-potato-v5';
+      this.terrainMaterials.set(tier, mat);
+      return mat;
+    }
+
+    if (tier === 'baixo') {
+      const mat = new THREE.MeshLambertMaterial({ vertexColors: true });
+      mat.onBeforeCompile = (shader) => {
+        shader.uniforms.uSnowDetailTex = u.uSnowDetailTex;
+        shader.uniforms.uSunDir = u.uSunDir;
+        shader.uniforms.uNightDarkness = u.uNightDarkness;
+
+        shader.vertexShader =
+          'attribute vec4 aTerrainMeta;\nvarying vec4 vTerrainMeta;\nvarying vec3 vTerrainNorm;\n' +
+          shader.vertexShader.replace(
+            '#include <begin_vertex>',
+            `#include <begin_vertex>
+             vTerrainMeta = aTerrainMeta;
+             vTerrainNorm = normalize(normal + vec3(1e-5));`
+          );
+
+        shader.fragmentShader =
+          'uniform sampler2D uSnowDetailTex;\nuniform vec3 uSunDir;\nuniform float uNightDarkness;\nvarying vec4 vTerrainMeta;\nvarying vec3 vTerrainNorm;\n' +
+          shader.fragmentShader.replace(
             '#include <color_fragment>',
             `#include <color_fragment>
              float pisteLat = vTerrainMeta.x;
@@ -756,47 +828,135 @@ export class ProceduralWorld {
              float groomedZone = 1.0 - smoothstep(15.0, 20.5, absLat);
              float offPiste = smoothstep(15.5, 25.0, absLat);
 
-             // Multi-frequency snow detail lookups from startup-baked atlas
-             vec4 fineSample = texture2D(uSnowDetailTex, wXZ * 0.42);
-             vec4 driftSample = texture2D(uSnowDetailTex, wXZ * vec2(0.065, 0.042));
+             // Single texture lookup for snow grain, wind sastrugi, and granite rock
+             vec4 tDrift = texture2D(uSnowDetailTex, wXZ * 0.048);
+             float corduroy = sin(pisteLat * 24.0) * groomedZone * (1.0 - iceCrevMask);
+             diffuseColor.rgb *= (0.982 + 0.018 * corduroy + (tDrift.r - 0.5) * 0.02);
 
-             // Groomed snowcat corduroy albedo ribs (subtle satin micro-texture)
-             float phase = pisteLat * 24.0;
-             float corduroy = sin(phase) * groomedZone * (1.0 - iceCrevMask);
-             diffuseColor.rgb *= (0.982 + 0.018 * corduroy + (fineSample.r - 0.5) * 0.025);
+             float tX = sin(absWorldZ * 0.044) * 5.4;
+             float trackIndent = (1.0 - smoothstep(0.08, 0.24, abs(pisteLat - tX))) * groomedZone * (1.0 - iceCrevMask);
+             diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.84, 0.91, 0.99), trackIndent * 0.6);
 
-             // Pre-carved subtle S-curve ski tracks on piste (2 tracks for crispness + speed)
-             float trackIndent = 0.0;
-             for (int k = 0; k < 2; k++) {
-               float fk = float(k);
-               float tX = sin(absWorldZ * (0.044 + fk * 0.011) + fk * 1.9) * (5.2 + fk * 3.4);
-               float dT = abs(pisteLat - tX);
-               trackIndent += (1.0 - smoothstep(0.08, 0.24, dT)) * groomedZone;
-             }
-             trackIndent = clamp(trackIndent, 0.0, 1.0) * (1.0 - iceCrevMask);
-             diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.84, 0.91, 0.99), trackIndent * 0.65);
+             vec3 sastrugiTint = mix(vec3(0.85, 0.92, 1.0), vec3(1.0), tDrift.g);
+             diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * sastrugiTint, offPiste * 0.42);
 
-             // Wind-sculpted sastrugi subsurface shadow tint off-piste
-             vec3 sastrugiShadowTint = mix(vec3(0.84, 0.91, 0.99), vec3(1.0), driftSample.g);
-             diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * sastrugiShadowTint, offPiste * 0.45);
-
-             // Craggy granite outer canyon walls (keep forested snow slopes clean)
-             float macroRock = texture2D(uSnowDetailTex, wXZ * 0.019).b;
-             float rockBlend = macroRock * 0.62 + driftSample.b * 0.38;
              float cliffSlope = 1.0 - smoothstep(0.46, 0.64, vTerrainNorm.y);
              float cliffBand = smoothstep(48.0, 66.0, absLat);
-             float snowLedge = smoothstep(0.58, 0.72, vTerrainNorm.y + (rockBlend - 0.5) * 0.18);
+             float snowLedge = smoothstep(0.58, 0.72, vTerrainNorm.y + (tDrift.b - 0.5) * 0.16);
              float steepCliff = clamp(cliffSlope * cliffBand * (1.0 - snowLedge * 0.65), 0.0, 1.0);
              if (steepCliff > 0.01) {
-               vec3 graniteCol = mix(vec3(0.24, 0.29, 0.37), vec3(0.46, 0.52, 0.60), rockBlend);
+               vec3 graniteCol = mix(vec3(0.24, 0.29, 0.37), vec3(0.46, 0.52, 0.60), tDrift.b);
                diffuseColor.rgb = mix(diffuseColor.rgb, graniteCol, steepCliff * 0.85);
              }
 
-             // Slight cool glacier-blue trough shading on lee side
              float sunGraze = dot(normalize(vTerrainNorm + vec3(1e-5)), normalize(uSunDir + vec3(1e-5)));
              float coolTrough = clamp(-sunGraze, 0.0, 1.0) * (1.0 - uNightDarkness * 0.85);
              diffuseColor.rgb *= mix(vec3(1.0), vec3(0.86, 0.92, 1.0), coolTrough * 0.28);`
-          )
+          );
+      };
+      mat.customProgramCacheKey = () => 'alpen-terrain-baixo-v5';
+      this.terrainMaterials.set(tier, mat);
+      return mat;
+    }
+
+    const isMedio = tier === 'medio';
+    const isAlto = tier === 'alto';
+    const isUltra = tier === 'ultra';
+
+    const mat = new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      roughness: isMedio ? 0.68 : isAlto ? 0.64 : 0.62,
+      metalness: isMedio ? 0.02 : 0.04,
+      envMapIntensity: isMedio ? 0.0 : 0.08,
+      flatShading: false,
+    });
+
+    mat.onBeforeCompile = (shader) => {
+      shader.uniforms.uSnowDetailTex = u.uSnowDetailTex;
+      shader.uniforms.uSunDir = u.uSunDir;
+      shader.uniforms.uSparkleStrength = u.uSparkleStrength;
+      shader.uniforms.uTime = u.uTime;
+      shader.uniforms.uNightDarkness = u.uNightDarkness;
+
+      shader.vertexShader =
+        'attribute vec4 aTerrainMeta;\n' +
+        'varying vec4 vTerrainMeta;\n' +
+        'varying vec3 vTerrainNorm;\n' +
+        (isMedio ? '' : 'varying vec3 vViewWorldX;\nvarying vec3 vViewWorldZ;\n') +
+        shader.vertexShader.replace(
+          '#include <begin_vertex>',
+          `#include <begin_vertex>
+           vTerrainMeta = aTerrainMeta;
+           vTerrainNorm = normalize(normal + vec3(1e-5));` +
+            (isMedio
+              ? ''
+              : `\n           vViewWorldX = normalize((viewMatrix * vec4(1.0, 0.0, 0.0, 0.0)).xyz + vec3(1e-5));
+           vViewWorldZ = normalize((viewMatrix * vec4(0.0, 0.0, 1.0, 0.0)).xyz + vec3(1e-5));`)
+        );
+
+      let frag =
+        'uniform sampler2D uSnowDetailTex;\n' +
+        'uniform vec3 uSunDir;\n' +
+        'uniform float uSparkleStrength;\n' +
+        'uniform float uTime;\n' +
+        'uniform float uNightDarkness;\n' +
+        'varying vec4 vTerrainMeta;\n' +
+        'varying vec3 vTerrainNorm;\n' +
+        (isMedio ? '' : 'varying vec3 vViewWorldX;\nvarying vec3 vViewWorldZ;\n') +
+        shader.fragmentShader.replace(
+          '#include <color_fragment>',
+          `#include <color_fragment>
+           float pisteLat = vTerrainMeta.x;
+           float absWorldZ = vTerrainMeta.y;
+           float worldX = vTerrainMeta.z;
+           float iceCrevMask = vTerrainMeta.w;
+           vec2 wXZ = vec2(worldX, absWorldZ);
+
+           float absLat = abs(pisteLat);
+           float groomedZone = 1.0 - smoothstep(15.0, 20.5, absLat);
+           float offPiste = smoothstep(15.5, 25.0, absLat);
+
+           vec4 fineSample = texture2D(uSnowDetailTex, wXZ * 0.42);
+           vec4 driftSample = texture2D(uSnowDetailTex, wXZ * vec2(0.065, 0.042));
+
+           float phase = pisteLat * 24.0;
+           float corduroy = sin(phase) * groomedZone * (1.0 - iceCrevMask);
+           diffuseColor.rgb *= (0.982 + 0.018 * corduroy + (fineSample.r - 0.5) * 0.025);
+
+           float trackIndent = 0.0;
+           for (int k = 0; k < 2; k++) {
+             float fk = float(k);
+             float tX = sin(absWorldZ * (0.044 + fk * 0.011) + fk * 1.9) * (5.2 + fk * 3.4);
+             float dT = abs(pisteLat - tX);
+             trackIndent += (1.0 - smoothstep(0.08, 0.24, dT)) * groomedZone;
+           }
+           trackIndent = clamp(trackIndent, 0.0, 1.0) * (1.0 - iceCrevMask);
+           diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.84, 0.91, 0.99), trackIndent * 0.65);
+
+           vec3 sastrugiShadowTint = mix(vec3(0.84, 0.91, 0.99), vec3(1.0), driftSample.g);
+           diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * sastrugiShadowTint, offPiste * 0.45);
+
+           float rockBlend = ${
+             isMedio
+               ? 'driftSample.b'
+               : 'texture2D(uSnowDetailTex, wXZ * 0.019).b * 0.62 + driftSample.b * 0.38'
+           };
+           float cliffSlope = 1.0 - smoothstep(0.46, 0.64, vTerrainNorm.y);
+           float cliffBand = smoothstep(48.0, 66.0, absLat);
+           float snowLedge = smoothstep(0.58, 0.72, vTerrainNorm.y + (rockBlend - 0.5) * 0.18);
+           float steepCliff = clamp(cliffSlope * cliffBand * (1.0 - snowLedge * 0.65), 0.0, 1.0);
+           if (steepCliff > 0.01) {
+             vec3 graniteCol = mix(vec3(0.24, 0.29, 0.37), vec3(0.46, 0.52, 0.60), rockBlend);
+             diffuseColor.rgb = mix(diffuseColor.rgb, graniteCol, steepCliff * 0.85);
+           }
+
+           float sunGraze = dot(normalize(vTerrainNorm + vec3(1e-5)), normalize(uSunDir + vec3(1e-5)));
+           float coolTrough = clamp(-sunGraze, 0.0, 1.0) * (1.0 - uNightDarkness * 0.85);
+           diffuseColor.rgb *= mix(vec3(1.0), vec3(0.86, 0.92, 1.0), coolTrough * 0.28);`
+        );
+
+      if (!isMedio) {
+        frag = frag
           .replace(
             '#include <normal_fragment_maps>',
             `#include <normal_fragment_maps>
@@ -822,13 +982,18 @@ export class ProceduralWorld {
                dHdx += (-dLat * 6.5) * profile * nGroomed * (1.0 - nIceMask) * nightCalm;
              }
 
-             // Combined sastrugi & granite strata finite differences
-             vec4 t0 = texture2D(uSnowDetailTex, nXZ * 0.065);
+             ${
+               isUltra
+                 ? `vec4 t0 = texture2D(uSnowDetailTex, nXZ * 0.065);
              vec4 tx = texture2D(uSnowDetailTex, nXZ * 0.065 + vec2(0.032, 0.0));
              vec4 tz = texture2D(uSnowDetailTex, nXZ * 0.065 + vec2(0.0, 0.032));
              float sWeight = (0.04 + nOffPiste * 0.46) * nightCalm;
              dHdx += (tx.g - t0.g) * sWeight + (tx.b - t0.b) * 1.8 * nCliff + (tx.r - t0.r) * 0.18;
-             dHdz += (tz.g - t0.g) * sWeight + (tz.b - t0.b) * 1.8 * nCliff + (tz.r - t0.r) * 0.18;
+             dHdz += (tz.g - t0.g) * sWeight + (tz.b - t0.b) * 1.8 * nCliff + (tz.r - t0.r) * 0.18;`
+                 : `float sWeight = (0.04 + nOffPiste * 0.42) * nightCalm;
+             dHdx += (fineSample.g - driftSample.g) * sWeight + (fineSample.b - driftSample.b) * 1.2 * nCliff;
+             dHdz += (fineSample.r - driftSample.r) * 0.25;`
+             }
 
              vec3 rawGeomNorm = normalize(normal + vec3(1e-5));
              vec3 worldBumpVec = vViewWorldX * (-dHdx) + vViewWorldZ * (-dHdz);
@@ -845,27 +1010,33 @@ export class ProceduralWorld {
              float cliffRough = (1.0 - smoothstep(0.46, 0.64, vTerrainNorm.y)) * smoothstep(48.0, 66.0, abs(vTerrainMeta.x));
              float snowR = clamp(roughnessFactor + cordRough, 0.16, 0.94);
              roughnessFactor = clamp(mix(mix(snowR, 0.14, iceFactor), 0.92, cliffRough), 0.12, 0.96);`
-          )
-          .replace(
-            '#include <emissivemap_fragment>',
-            `#include <emissivemap_fragment>
-             // Grazing sun/moonlight diamond snow crystal glints
-             if (uSparkleStrength > 0.04) {
-               vec2 spUv = vec2(vTerrainMeta.z, vTerrainMeta.y) * 0.95;
-               float spMask = texture2D(uSnowDetailTex, spUv).a;
-               float spFine = texture2D(uSnowDetailTex, spUv * 2.7 + vec2(uTime * 0.01, 0.0)).a;
-               float crystal = smoothstep(0.32, 0.88, max(spMask, spFine));
-               vec3 viewDirSafe = normalize(vViewPosition + vec3(1e-5));
-               vec3 normSafe = normalize(normal + vec3(1e-5));
-               float glint = pow(max(0.0001, dot(normSafe, viewDirSafe)), 4.0);
-               float snowOnly = smoothstep(0.66, 0.88, vTerrainNorm.y);
-               float distSpark = 1.0 - smoothstep(10.0, 62.0, length(vViewPosition));
-               totalEmissiveRadiance += vec3(0.84, 0.94, 1.0) * crystal * glint * snowOnly * distSpark * uSparkleStrength * 0.72;
-             }`
           );
+      }
+
+      if (isUltra) {
+        frag = frag.replace(
+          '#include <emissivemap_fragment>',
+          `#include <emissivemap_fragment>
+           if (uSparkleStrength > 0.04) {
+             vec2 spUv = vec2(vTerrainMeta.z, vTerrainMeta.y) * 0.95;
+             float spMask = texture2D(uSnowDetailTex, spUv).a;
+             float spFine = texture2D(uSnowDetailTex, spUv * 2.7 + vec2(uTime * 0.01, 0.0)).a;
+             float crystal = smoothstep(0.32, 0.88, max(spMask, spFine));
+             vec3 viewDirSafe = normalize(vViewPosition + vec3(1e-5));
+             vec3 normSafe = normalize(normal + vec3(1e-5));
+             float glint = pow(max(0.0001, dot(normSafe, viewDirSafe)), 4.0);
+             float snowOnly = smoothstep(0.66, 0.88, vTerrainNorm.y);
+             float distSpark = 1.0 - smoothstep(10.0, 62.0, length(vViewPosition));
+             totalEmissiveRadiance += vec3(0.84, 0.94, 1.0) * crystal * glint * snowOnly * distSpark * uSparkleStrength * 0.72;
+           }`
+        );
+      }
+
+      shader.fragmentShader = frag;
     };
 
-    mat.customProgramCacheKey = () => 'alpen-terrain-snow-v4';
+    mat.customProgramCacheKey = () => `alpen-terrain-${tier}-v5`;
+    this.terrainMaterials.set(tier, mat);
     return mat;
   }
 
@@ -918,19 +1089,20 @@ export class ProceduralWorld {
 
   private getKickerBoostAt(x: number, absZ: number): number {
     let boost = 0;
-    for (const k of this.kickers) {
+    for (let i = 0; i < this.kickers.length; i++) {
+      const k = this.kickers[i];
+      const relZ = absZ - k.absZ;
+      if (relZ < -2.0 || relZ > k.length) continue;
       const dx = Math.abs(x - k.x);
-      if (dx < k.width * 0.5) {
-        const relZ = absZ - k.absZ;
-        if (relZ >= 0 && relZ <= k.length) {
-          const t = 1 - relZ / k.length;
-          const rampH = Math.pow(t, 1.55) * k.height;
-          const sideTaper = 1 - Math.pow(dx / (k.width * 0.5), 3);
-          boost = Math.max(boost, rampH * sideTaper);
-        } else if (relZ < 0 && relZ > -2.0) {
-          const dropT = 1 + relZ / 2.0;
-          boost = Math.max(boost, k.height * Math.max(0, dropT) * 0.25);
-        }
+      if (dx >= k.width * 0.5) continue;
+      if (relZ >= 0) {
+        const t = 1 - relZ / k.length;
+        const rampH = Math.pow(t, 1.55) * k.height;
+        const sideTaper = 1 - Math.pow(dx / (k.width * 0.5), 3);
+        boost = Math.max(boost, rampH * sideTaper);
+      } else {
+        const dropT = 1 + relZ / 2.0;
+        boost = Math.max(boost, k.height * Math.max(0, dropT) * 0.25);
       }
     }
     return boost;
@@ -1068,15 +1240,9 @@ export class ProceduralWorld {
     this.hemiLight.intensity = hemiIntensity;
     this.ambientLight.intensity = ambientIntensity;
 
-    if (this.terrainMat.userData.uSunDir) {
-      this.terrainMat.userData.uSunDir.value.copy(this.sunDir);
-    }
-    if (this.terrainMat.userData.uSparkleStrength) {
-      this.terrainMat.userData.uSparkleStrength.value = sparkle;
-    }
-    if (this.terrainMat.userData.uNightDarkness) {
-      this.terrainMat.userData.uNightDarkness.value = nightDarkness;
-    }
+    this.sharedTerrainUniforms.uSunDir.value.copy(this.sunDir);
+    this.sharedTerrainUniforms.uSparkleStrength.value = sparkle;
+    this.sharedTerrainUniforms.uNightDarkness.value = nightDarkness;
 
     if (time === 'entardecer') {
       this.floodPoolMat.opacity = 0.48;
@@ -1107,23 +1273,94 @@ export class ProceduralWorld {
   }
 
   applyGraphics(preset: GraphicsPreset): void {
+    const cfg = GRAPHICS_PRESETS[preset];
+    const prevDensity = this.currentTreeDensity;
     this.graphicsPreset = preset;
-    this.drawChunks = GRAPHICS_PRESETS[preset].drawDistanceChunks;
-    const shadows = !this.forceNoShadows && GRAPHICS_PRESETS[preset].shadows;
-    this.sunLight.castShadow = shadows;
+    this.drawChunks = cfg.drawDistanceChunks;
+    this.currentTreeDensity = cfg.treeDensity;
 
-    if (this.treeFoliageInstanced) {
-      this.treeFoliageInstanced.castShadow = shadows;
+    const shadows = !this.forceNoShadows && cfg.shadows;
+    this.sunLight.castShadow = shadows;
+    if (
+      this.sunLight.shadow.mapSize.x !== cfg.shadowSize ||
+      this.sunLight.shadow.mapSize.y !== cfg.shadowSize
+    ) {
+      this.sunLight.shadow.mapSize.set(cfg.shadowSize, cfg.shadowSize);
+      if (this.sunLight.shadow.map) {
+        this.sunLight.shadow.map.dispose();
+        this.sunLight.shadow.map = null;
+      }
     }
-    if (this.treeTrunkInstanced) {
+    const d = cfg.shadowFrustum;
+    if (this.sunLight.shadow.camera.right !== d) {
+      this.sunLight.shadow.camera.left = -d;
+      this.sunLight.shadow.camera.right = d;
+      this.sunLight.shadow.camera.top = d;
+      this.sunLight.shadow.camera.bottom = -d;
+      this.sunLight.shadow.camera.updateProjectionMatrix();
+    }
+
+    // 1. Switch terrain material tier live
+    const nextTerrainMat = this.getOrCreateTerrainMaterial(cfg.shaderTier);
+    if (this.terrainMat !== nextTerrainMat) {
+      this.terrainMat = nextTerrainMat;
+      for (const chunk of this.chunks.values()) {
+        chunk.mesh.material = nextTerrainMat;
+      }
+      for (const chunk of this.chunkPool) {
+        chunk.mesh.material = nextTerrainMat;
+      }
+    }
+    for (const chunk of this.chunks.values()) {
+      chunk.mesh.receiveShadow = shadows;
+    }
+    for (const chunk of this.chunkPool) {
+      chunk.mesh.receiveShadow = shadows;
+    }
+
+    // 2. Swap pine geometry LOD if changed
+    if (
+      this.currentPineLod !== cfg.pineLod &&
+      this.treeTrunkInstanced &&
+      this.treeFoliageInstanced &&
+      this.treeSnowInstanced
+    ) {
+      this.currentPineLod = cfg.pineLod;
+      const parts = getPinePartsForLod(cfg.pineLod);
+      this.treeTrunkInstanced.geometry.dispose();
+      this.treeTrunkInstanced.geometry = parts.trunkGeo;
+      this.treeFoliageInstanced.geometry.dispose();
+      this.treeFoliageInstanced.geometry = parts.foliageGeo;
+      this.treeSnowInstanced.geometry.dispose();
+      this.treeSnowInstanced.geometry = parts.snowGeo;
+    }
+
+    // 3. Swap Standard vs Lambert materials for instanced forest & rocks
+    const useLambert = cfg.shaderTier === 'baixo' || cfg.shaderTier === 'potato';
+    if (this.treeTrunkInstanced && this.treeTrunkStdMat && this.treeTrunkLambMat) {
+      this.treeTrunkInstanced.material = useLambert ? this.treeTrunkLambMat : this.treeTrunkStdMat;
       this.treeTrunkInstanced.castShadow = false;
+      this.treeTrunkInstanced.receiveShadow = shadows;
     }
-    if (this.treeSnowInstanced) {
+    if (this.treeFoliageInstanced && this.treeFoliageStdMat && this.treeFoliageLambMat) {
+      this.treeFoliageInstanced.material = useLambert ? this.treeFoliageLambMat : this.treeFoliageStdMat;
+      this.treeFoliageInstanced.castShadow = shadows && cfg.treeShadows;
+      this.treeFoliageInstanced.receiveShadow = shadows;
+    }
+    if (this.treeSnowInstanced && this.treeSnowStdMat && this.treeSnowLambMat) {
+      this.treeSnowInstanced.material = useLambert ? this.treeSnowLambMat : this.treeSnowStdMat;
       this.treeSnowInstanced.castShadow = false;
+      this.treeSnowInstanced.receiveShadow = shadows;
     }
-    if (this.rockInstanced) {
-      this.rockInstanced.castShadow = !this.forceNoShadows && preset === 'ultra';
+    if (this.treeShadowInstanced) {
+      this.treeShadowInstanced.visible = cfg.contactShadows;
     }
+    if (this.rockInstanced && this.rockStdMat && this.rockLambMat) {
+      this.rockInstanced.material = useLambert ? this.rockLambMat : this.rockStdMat;
+      this.rockInstanced.castShadow = shadows && preset === 'ultra';
+      this.rockInstanced.receiveShadow = shadows;
+    }
+
     for (const batch of [
       this.chaletStoneBatch,
       this.chaletWoodBatch,
@@ -1133,28 +1370,62 @@ export class ProceduralWorld {
     ]) {
       if (batch) batch.setCastShadow(shadows);
     }
+    for (const batch of [
+      this.chaletStoneBatch,
+      this.chaletWoodBatch,
+      this.chaletRoofBatch,
+      this.pylonPlinthBatch,
+      this.pylonSteelBatch,
+    ]) {
+      if (batch) batch.setReceiveShadow(shadows);
+    }
+
+    if (this.chaser) {
+      this.chaser.rimLight.visible = cfg.enableExtraNightLights;
+      this.chaser.eyeLight.visible = cfg.enableExtraNightLights;
+    }
+
+    // 4. Repopulate active chunks if tree/rock density changed & refresh chunk window immediately
+    if (Math.abs(prevDensity - cfg.treeDensity) > 0.001) {
+      for (const chunk of this.chunks.values()) {
+        this.releaseTreeSlots(chunk.treeIndices);
+        this.releaseRockSlots(chunk.rockIndices);
+        chunk.treeIndices = [];
+        chunk.rockIndices = [];
+      }
+      for (const chunk of this.chunks.values()) {
+        this.populateTreesAndRocksForChunk(chunk, chunk.cz);
+      }
+      this.syncInstanceCounts();
+    }
+    this.updateChunks(this.lastPlayerLocalZ);
   }
 
   private initTreeAndRockInstancing(): void {
-    const pineParts = getImmediatePineParts();
-    const shadows = GRAPHICS_PRESETS[this.graphicsPreset].shadows;
+    const cfg = GRAPHICS_PRESETS[this.graphicsPreset];
+    const pineParts = getPinePartsForLod(cfg.pineLod);
+    const shadows = !this.forceNoShadows && cfg.shadows;
+    const useLambert = cfg.shaderTier === 'baixo' || cfg.shaderTier === 'potato';
 
-    const trunkMat = new THREE.MeshStandardMaterial({
+    const trunkStd = new THREE.MeshStandardMaterial({
       color: 0x3b2618,
       roughness: 0.92,
       metalness: 0.02,
       envMapIntensity: 0.12,
     });
+    const trunkLamb = new THREE.MeshLambertMaterial({ color: 0x3b2618 });
+    this.treeTrunkStdMat = trunkStd;
+    this.treeTrunkLambMat = trunkLamb;
 
-    const foliageMat = new THREE.MeshStandardMaterial({
+    const foliageStd = new THREE.MeshStandardMaterial({
       color: 0xffffff, // Tinted per instance via setColorAt
       roughness: 0.84,
       metalness: 0.02,
       envMapIntensity: 0.14,
     });
-    foliageMat.userData.uTime = { value: 0 };
-    foliageMat.onBeforeCompile = (shader) => {
-      shader.uniforms.uTime = foliageMat.userData.uTime;
+    foliageStd.userData.uTime = { value: 0 };
+    foliageStd.onBeforeCompile = (shader) => {
+      shader.uniforms.uTime = foliageStd.userData.uTime;
       shader.vertexShader =
         'uniform float uTime;\nvarying float vPineHeight;\n' +
         shader.vertexShader.replace(
@@ -1175,33 +1446,52 @@ export class ProceduralWorld {
         shader.fragmentShader.replace(
           '#include <color_fragment>',
           `#include <color_fragment>
-           // Natural interior lower-bough AO shading
            diffuseColor.rgb *= mix(0.62, 1.08, vPineHeight);`
         );
     };
-    foliageMat.customProgramCacheKey = () => 'alpen-pine-foliage-v1';
-    this.treeFoliageMat = foliageMat;
+    foliageStd.customProgramCacheKey = () => 'alpen-pine-foliage-v1';
+    this.treeFoliageStdMat = foliageStd;
+    this.treeFoliageMat = foliageStd;
 
-    const snowMat = new THREE.MeshStandardMaterial({
+    const foliageLamb = new THREE.MeshLambertMaterial({ color: 0xffffff });
+    this.treeFoliageLambMat = foliageLamb;
+
+    const snowStd = new THREE.MeshStandardMaterial({
       color: 0xf4f8ff,
       roughness: 0.62,
       metalness: 0.04,
       envMapIntensity: 0.12,
     });
+    const snowLamb = new THREE.MeshLambertMaterial({ color: 0xf4f8ff });
+    this.treeSnowStdMat = snowStd;
+    this.treeSnowLambMat = snowLamb;
 
-    this.treeTrunkInstanced = new THREE.InstancedMesh(pineParts.trunkGeo, trunkMat, this.treeCapacity);
-    this.treeFoliageInstanced = new THREE.InstancedMesh(pineParts.foliageGeo, foliageMat, this.treeCapacity);
-    this.treeSnowInstanced = new THREE.InstancedMesh(pineParts.snowGeo, snowMat, this.treeCapacity);
+    this.treeTrunkInstanced = new THREE.InstancedMesh(
+      pineParts.trunkGeo,
+      useLambert ? trunkLamb : trunkStd,
+      this.treeCapacity
+    );
+    this.treeFoliageInstanced = new THREE.InstancedMesh(
+      pineParts.foliageGeo,
+      useLambert ? foliageLamb : foliageStd,
+      this.treeCapacity
+    );
+    this.treeSnowInstanced = new THREE.InstancedMesh(
+      pineParts.snowGeo,
+      useLambert ? snowLamb : snowStd,
+      this.treeCapacity
+    );
 
     this.treeTrunkInstanced.castShadow = false;
-    this.treeTrunkInstanced.receiveShadow = true;
-    this.treeFoliageInstanced.castShadow = shadows;
-    this.treeFoliageInstanced.receiveShadow = true;
+    this.treeTrunkInstanced.receiveShadow = shadows;
+    this.treeFoliageInstanced.castShadow = shadows && cfg.treeShadows;
+    this.treeFoliageInstanced.receiveShadow = shadows;
     this.treeSnowInstanced.castShadow = false;
-    this.treeSnowInstanced.receiveShadow = true;
+    this.treeSnowInstanced.receiveShadow = shadows;
 
     for (const im of [this.treeTrunkInstanced, this.treeFoliageInstanced, this.treeSnowInstanced]) {
       im.frustumCulled = false;
+      im.count = 0;
     }
 
     // Contact AO shadow discs directly beneath pine trees
@@ -1217,8 +1507,10 @@ export class ProceduralWorld {
     });
     this.treeShadowInstanced = new THREE.InstancedMesh(shadowGeo, this.treeShadowMat, this.treeCapacity);
     this.treeShadowInstanced.frustumCulled = false;
+    this.treeShadowInstanced.visible = cfg.contactShadows;
+    this.treeShadowInstanced.count = 0;
 
-    const zeroMat = new THREE.Matrix4().makeScale(0, 0, 0);
+    const zeroMat = this.zeroMat;
     const baseBorealColors = [
       new THREE.Color(0x133825),
       new THREE.Color(0x18452d),
@@ -1251,26 +1543,16 @@ export class ProceduralWorld {
       this.treeSnowInstanced
     );
 
-    void sharedModelLoader.getPineInstancingParts().then((parts) => {
-      if (!this.treeTrunkInstanced || !this.treeFoliageInstanced || !this.treeSnowInstanced) return;
-      this.treeTrunkInstanced.geometry.dispose();
-      this.treeTrunkInstanced.geometry = parts.trunkGeo.clone();
-      this.treeFoliageInstanced.geometry.dispose();
-      this.treeFoliageInstanced.geometry = parts.foliageGeo.clone();
-      this.treeSnowInstanced.geometry.dispose();
-      this.treeSnowInstanced.geometry = parts.snowGeo.clone();
-    });
-
     // Instanced faceted snow-capped granite alpine boulders
     const boulderGeo = createGraniteBoulderGeometry();
-    const boulderMat = new THREE.MeshStandardMaterial({
+    const boulderStd = new THREE.MeshStandardMaterial({
       color: 0x455162,
       roughness: 0.9,
       metalness: 0.05,
       flatShading: true,
       envMapIntensity: 0.15,
     });
-    boulderMat.onBeforeCompile = (shader) => {
+    boulderStd.onBeforeCompile = (shader) => {
       shader.vertexShader =
         'varying vec3 vBoulderWorldNorm;\n' +
         shader.vertexShader.replace(
@@ -1298,12 +1580,46 @@ export class ProceduralWorld {
              roughnessFactor = mix(roughnessFactor, 0.64, sMaskR);`
           );
     };
-    boulderMat.customProgramCacheKey = () => 'alpen-boulder-snow-v1';
+    boulderStd.customProgramCacheKey = () => 'alpen-boulder-snow-v1';
+    this.rockStdMat = boulderStd;
 
-    this.rockInstanced = new THREE.InstancedMesh(boulderGeo, boulderMat, this.rockCapacity);
-    this.rockInstanced.castShadow = this.graphicsPreset === 'ultra';
-    this.rockInstanced.receiveShadow = true;
+    const boulderLamb = new THREE.MeshLambertMaterial({
+      color: 0x455162,
+      flatShading: true,
+    });
+    boulderLamb.onBeforeCompile = (shader) => {
+      shader.vertexShader =
+        'varying vec3 vBoulderWorldNorm;\n' +
+        shader.vertexShader.replace(
+          '#include <begin_vertex>',
+          `#include <begin_vertex>
+           #ifdef USE_INSTANCING
+             vBoulderWorldNorm = normalize(mat3(instanceMatrix) * normal + vec3(1e-5));
+           #else
+             vBoulderWorldNorm = normalize(normal + vec3(1e-5));
+           #endif`
+        );
+      shader.fragmentShader =
+        'varying vec3 vBoulderWorldNorm;\n' +
+        shader.fragmentShader.replace(
+          '#include <color_fragment>',
+          `#include <color_fragment>
+           float snowCapMask = smoothstep(0.42, 0.72, vBoulderWorldNorm.y);
+           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.93, 0.96, 1.0), snowCapMask * 0.92);`
+        );
+    };
+    boulderLamb.customProgramCacheKey = () => 'alpen-boulder-lamb-v1';
+    this.rockLambMat = boulderLamb;
+
+    this.rockInstanced = new THREE.InstancedMesh(
+      boulderGeo,
+      useLambert ? boulderLamb : boulderStd,
+      this.rockCapacity
+    );
+    this.rockInstanced.castShadow = shadows && this.graphicsPreset === 'ultra';
+    this.rockInstanced.receiveShadow = shadows;
     this.rockInstanced.frustumCulled = false;
+    this.rockInstanced.count = 0;
     for (let i = 0; i < this.rockCapacity; i++) {
       this.rockMatrices.push(zeroMat.clone());
       this.rockSlotsUsed.push(false);
@@ -1606,14 +1922,14 @@ export class ProceduralWorld {
       trackRecord.sheaveHeight = parts.sheaveHeight;
 
       if (!this.pylonPlinthBatch || !this.pylonSteelBatch) {
-        const shadows = GRAPHICS_PRESETS[this.graphicsPreset].shadows;
+        const shadows = !this.forceNoShadows && GRAPHICS_PRESETS[this.graphicsPreset].shadows;
         this.pylonPlinthBatch = new StaticInstancedBatch(parts.pylonPlinthGeo, parts.pylonPlinthMat, {
-          receiveShadow: true,
+          receiveShadow: shadows,
           ownsGeo: false,
         });
         this.pylonSteelBatch = new StaticInstancedBatch(parts.pylonSteelGeo, parts.pylonSteelMat, {
           castShadow: shadows,
-          receiveShadow: true,
+          receiveShadow: shadows,
           ownsGeo: false,
         });
         this.staticBatches.push(this.pylonPlinthBatch, this.pylonSteelBatch);
@@ -1747,8 +2063,10 @@ export class ProceduralWorld {
     const deltaZ = REBASE_STEP;
     const deltaY = prevOriginY - this.originY;
 
+    // Zero-rebuild chunk rebase: vertices are relative to chunk.baseY
     for (const chunk of this.chunks.values()) {
-      this.rebuildChunkGeometry(chunk, chunk.cz);
+      const absZStart = -chunk.cz * CHUNK_L;
+      chunk.mesh.position.set(0, chunk.baseY - this.originY, absZStart - this.originZ);
     }
 
     for (const batch of this.staticBatches) {
@@ -1768,26 +2086,19 @@ export class ProceduralWorld {
       this.treeSnowInstanced &&
       this.treeShadowInstanced
     ) {
-      const dummy = new THREE.Object3D();
       for (let i = 0; i < this.treeCapacity; i++) {
         if (!this.treeSlotsUsed[i]) continue;
-        const coord = this.treeWorldCoords[i];
-        const rawY = this.getRawHeight(coord.x, coord.absZ);
-        this.treeMatrices[i].decompose(dummy.position, dummy.quaternion, dummy.scale);
-        dummy.position.y = rawY - this.originY - 0.35;
-        dummy.position.z = coord.absZ - this.originZ;
-        dummy.updateMatrix();
-        this.treeMatrices[i].copy(dummy.matrix);
-        this.treeTrunkInstanced.setMatrixAt(i, dummy.matrix);
-        this.treeFoliageInstanced.setMatrixAt(i, dummy.matrix);
-        this.treeSnowInstanced.setMatrixAt(i, dummy.matrix);
+        const tm = this.treeMatrices[i];
+        tm.elements[13] += deltaY;
+        tm.elements[14] += deltaZ;
+        this.treeTrunkInstanced.setMatrixAt(i, tm);
+        this.treeFoliageInstanced.setMatrixAt(i, tm);
+        this.treeSnowInstanced.setMatrixAt(i, tm);
 
-        this.treeShadowMatrices[i].decompose(dummy.position, dummy.quaternion, dummy.scale);
-        dummy.position.y = rawY - this.originY + 0.08;
-        dummy.position.z = coord.absZ - this.originZ;
-        dummy.updateMatrix();
-        this.treeShadowMatrices[i].copy(dummy.matrix);
-        this.treeShadowInstanced.setMatrixAt(i, dummy.matrix);
+        const sm = this.treeShadowMatrices[i];
+        sm.elements[13] += deltaY;
+        sm.elements[14] += deltaZ;
+        this.treeShadowInstanced.setMatrixAt(i, sm);
       }
       this.treeTrunkInstanced.instanceMatrix.needsUpdate = true;
       this.treeFoliageInstanced.instanceMatrix.needsUpdate = true;
@@ -1796,17 +2107,12 @@ export class ProceduralWorld {
     }
 
     if (this.rockInstanced) {
-      const dummy = new THREE.Object3D();
       for (let i = 0; i < this.rockCapacity; i++) {
         if (!this.rockSlotsUsed[i]) continue;
-        const coord = this.rockWorldCoords[i];
-        const rawY = this.getRawHeight(coord.x, coord.absZ);
-        this.rockMatrices[i].decompose(dummy.position, dummy.quaternion, dummy.scale);
-        dummy.position.y = rawY - this.originY - 1.05;
-        dummy.position.z = coord.absZ - this.originZ;
-        dummy.updateMatrix();
-        this.rockMatrices[i].copy(dummy.matrix);
-        this.rockInstanced.setMatrixAt(i, dummy.matrix);
+        const rm = this.rockMatrices[i];
+        rm.elements[13] += deltaY;
+        rm.elements[14] += deltaZ;
+        this.rockInstanced.setMatrixAt(i, rm);
       }
       this.rockInstanced.instanceMatrix.needsUpdate = true;
     }
@@ -1815,10 +2121,12 @@ export class ProceduralWorld {
   }
 
   updateChunks(playerLocalZ: number): void {
+    this.lastPlayerLocalZ = playerLocalZ;
     const playerAbsZ = playerLocalZ + this.originZ;
     const currentCz = Math.max(0, Math.floor(-playerAbsZ / CHUNK_L));
     const minCz = currentCz - 1;
     const maxCz = currentCz + this.drawChunks;
+    let changed = false;
 
     for (const [cz, chunk] of this.chunks.entries()) {
       if (cz < minCz || cz > maxCz) {
@@ -1829,6 +2137,7 @@ export class ProceduralWorld {
         chunk.rockIndices = [];
         this.chunks.delete(cz);
         this.chunkPool.push(chunk);
+        changed = true;
       }
     }
 
@@ -1839,7 +2148,12 @@ export class ProceduralWorld {
         this.populateTreesAndRocksForChunk(chunk, cz);
         this.chunks.set(cz, chunk);
         this.chunksRoot.add(chunk.mesh);
+        changed = true;
       }
+    }
+
+    if (changed) {
+      this.syncInstanceCounts();
     }
   }
 
@@ -1871,19 +2185,43 @@ export class ProceduralWorld {
     geo.setIndex(indices);
 
     const mesh = new THREE.Mesh(geo, this.terrainMat);
-    mesh.receiveShadow = true;
+    mesh.receiveShadow = !this.forceNoShadows && GRAPHICS_PRESETS[this.graphicsPreset].shadows;
     mesh.frustumCulled = true;
-    return { cz: -1, mesh, geometry: geo, treeIndices: [], rockIndices: [] };
+    return { cz: -1, baseY: 0, mesh, geometry: geo, treeIndices: [], rockIndices: [] };
   }
 
   private rebuildChunkGeometry(chunk: TerrainChunk, cz: number): void {
     chunk.cz = cz;
     const absZStart = -cz * CHUNK_L;
     const cols = SEG_X + 1;
+    const gCols = this.gridCols;
     const posAttr = chunk.geometry.getAttribute('position') as THREE.BufferAttribute;
     const normAttr = chunk.geometry.getAttribute('normal') as THREE.BufferAttribute;
     const colAttr = chunk.geometry.getAttribute('color') as THREE.BufferAttribute;
     const metaAttr = chunk.geometry.getAttribute('aTerrainMeta') as THREE.BufferAttribute;
+
+    // 1. Sample raw terrain heights once per grid vertex (+1 border ring for seamless normals)
+    for (let gz = 0; gz < this.gridRows; gz++) {
+      const rz = gz - 1;
+      const localStepZ = -(rz / SEG_Z) * CHUNK_L;
+      const absZ = absZStart + localStepZ;
+      const centerX = this.getPisteCenterX(absZ);
+      this.chunkGridCenterX[gz] = centerX;
+
+      for (let gx = 0; gx < gCols; gx++) {
+        const rx = gx - 1;
+        const u = (rx / SEG_X) * 2 - 1;
+        const easedU = 0.62 * u + 0.38 * u * u * u;
+        const wx = easedU * (CHUNK_W * 0.5) + centerX;
+        const gIdx = gz * gCols + gx;
+        this.chunkGridX[gIdx] = wx;
+        this.chunkGridY[gIdx] = this.getRawHeight(wx, absZ);
+        this.chunkGridZ[gIdx] = localStepZ;
+      }
+    }
+
+    const baseY = this.chunkGridY[1 * gCols + 1 + (SEG_X >> 1)];
+    chunk.baseY = baseY;
 
     const cGroomed = new THREE.Color(0xf6faff);
     const cIce = new THREE.Color(0x93c5fd);
@@ -1892,24 +2230,34 @@ export class ProceduralWorld {
     const cCrevDeep = new THREE.Color(0x082f49);
     const cShadowPowder = new THREE.Color(0xcbd5e1);
     const tmpCol = new THREE.Color();
-    const tmpN = new THREE.Vector3();
 
     for (let rz = 0; rz <= SEG_Z; rz++) {
+      const gz = rz + 1;
       const localStepZ = -(rz / SEG_Z) * CHUNK_L;
       const absZ = absZStart + localStepZ;
-      const centerX = this.getPisteCenterX(absZ);
+      const centerX = this.chunkGridCenterX[gz];
 
       for (let rx = 0; rx <= SEG_X; rx++) {
-        const u = (rx / SEG_X) * 2 - 1;
-        const easedU = 0.62 * u + 0.38 * u * u * u;
-        const wx = easedU * (CHUNK_W * 0.5) + centerX;
-        const rawY = this.getRawHeight(wx, absZ);
+        const gx = rx + 1;
+        const gIdx = gz * gCols + gx;
+        const wx = this.chunkGridX[gIdx];
+        const rawY = this.chunkGridY[gIdx];
         const idx = rz * cols + rx;
 
-        posAttr.setXYZ(idx, wx, rawY - this.originY, localStepZ);
+        posAttr.setXYZ(idx, wx, rawY - baseY, localStepZ);
 
-        this.getRawSlopeNormal(wx, absZ, tmpN);
-        normAttr.setXYZ(idx, tmpN.x, tmpN.y, tmpN.z);
+        // Compute smooth terrain normal directly from cached neighbor grid heights
+        const dxX = this.chunkGridX[gIdx + 1] - this.chunkGridX[gIdx - 1];
+        const dxY = this.chunkGridY[gIdx + 1] - this.chunkGridY[gIdx - 1];
+        const dzX = this.chunkGridX[gIdx + gCols] - this.chunkGridX[gIdx - gCols];
+        const dzY = this.chunkGridY[gIdx + gCols] - this.chunkGridY[gIdx - gCols];
+        const dzZ = this.chunkGridZ[gIdx + gCols] - this.chunkGridZ[gIdx - gCols];
+
+        const nx = dxY * dzZ;
+        const ny = -dxX * dzZ;
+        const nz = dxX * dzY - dxY * dzX;
+        const nLen = Math.hypot(nx, ny, nz) || 1;
+        normAttr.setXYZ(idx, nx / nLen, ny / nLen, nz / nLen);
 
         const pisteLat = wx - centerX;
         const distFromPiste = Math.abs(pisteLat);
@@ -1943,7 +2291,7 @@ export class ProceduralWorld {
     colAttr.needsUpdate = true;
     metaAttr.needsUpdate = true;
     chunk.geometry.computeBoundingSphere();
-    chunk.mesh.position.set(0, 0, absZStart - this.originZ);
+    chunk.mesh.position.set(0, baseY - this.originY, absZStart - this.originZ);
   }
 
   private populateTreesAndRocksForChunk(chunk: TerrainChunk, cz: number): void {
@@ -1952,8 +2300,8 @@ export class ProceduralWorld {
     const biome = this.getBiomeAt(absZStart - CHUNK_L * 0.5);
     const isForest = biome.name.includes('Pine Forest');
     const isBearRidge = biome.name.includes('Bear Ridge');
-    const upVec = new THREE.Vector3(0, 1, 0);
-    const slopeNorm = new THREE.Vector3();
+    const upVec = this.tmpUpVec;
+    const slopeNorm = this.tmpSlopeNorm;
 
     if (
       this.treeTrunkInstanced &&
@@ -1963,8 +2311,8 @@ export class ProceduralWorld {
     ) {
       const baseTrees = isForest ? 32 : 14;
       const count = Math.max(3, Math.round(baseTrees * densityMult));
-      const dummy = new THREE.Object3D();
-      const shDummy = new THREE.Object3D();
+      const dummy = this.tmpDummy;
+      const shDummy = this.tmpShDummy;
 
       for (let i = 0; i < count; i++) {
         const slot = this.allocTreeSlot();
@@ -2020,7 +2368,7 @@ export class ProceduralWorld {
     if (this.rockInstanced) {
       const rockBase = isBearRidge ? 8 : 5;
       const rockCount = Math.max(1, Math.round(rockBase * densityMult));
-      const dummy = new THREE.Object3D();
+      const dummy = this.tmpDummy;
 
       for (let i = 0; i < rockCount; i++) {
         const slot = this.allocRockSlot();
@@ -2054,6 +2402,30 @@ export class ProceduralWorld {
     }
   }
 
+  private syncInstanceCounts(): void {
+    let maxTree = -1;
+    for (let i = this.treeCapacity - 1; i >= 0; i--) {
+      if (this.treeSlotsUsed[i]) {
+        maxTree = i;
+        break;
+      }
+    }
+    const treeCount = maxTree + 1;
+    if (this.treeTrunkInstanced) this.treeTrunkInstanced.count = treeCount;
+    if (this.treeFoliageInstanced) this.treeFoliageInstanced.count = treeCount;
+    if (this.treeSnowInstanced) this.treeSnowInstanced.count = treeCount;
+    if (this.treeShadowInstanced) this.treeShadowInstanced.count = treeCount;
+
+    let maxRock = -1;
+    for (let i = this.rockCapacity - 1; i >= 0; i--) {
+      if (this.rockSlotsUsed[i]) {
+        maxRock = i;
+        break;
+      }
+    }
+    if (this.rockInstanced) this.rockInstanced.count = maxRock + 1;
+  }
+
   private allocTreeSlot(): number {
     for (let i = 0; i < this.treeCapacity; i++) {
       if (!this.treeSlotsUsed[i]) {
@@ -2074,7 +2446,7 @@ export class ProceduralWorld {
     ) {
       return;
     }
-    const zero = new THREE.Matrix4().makeScale(0, 0, 0);
+    const zero = this.zeroMat;
     for (const idx of indices) {
       this.treeSlotsUsed[idx] = false;
       this.treeTrunkInstanced.setMatrixAt(idx, zero);
@@ -2100,7 +2472,7 @@ export class ProceduralWorld {
 
   private releaseRockSlots(indices: number[]): void {
     if (!this.rockInstanced || indices.length === 0) return;
-    const zero = new THREE.Matrix4().makeScale(0, 0, 0);
+    const zero = this.zeroMat;
     for (const idx of indices) {
       this.rockSlotsUsed[idx] = false;
       this.rockInstanced.setMatrixAt(idx, zero);
@@ -2112,9 +2484,7 @@ export class ProceduralWorld {
     if (this.treeFoliageMat?.userData.uTime) {
       this.treeFoliageMat.userData.uTime.value = elapsedSec;
     }
-    if (this.terrainMat.userData.uTime) {
-      this.terrainMat.userData.uTime.value = elapsedSec;
-    }
+    this.sharedTerrainUniforms.uTime.value = elapsedSec;
 
     this.sunLight.position.set(
       playerX + this.sunDir.x * 95,
@@ -2199,7 +2569,7 @@ export class ProceduralWorld {
     haloInst.frustumCulled = false;
 
     const colors = [0xff2a1a, 0xffaa1d, 0xfff07a, 0x7dff5a].map((hex) => new THREE.Color(hex));
-    const zeroMat = new THREE.Matrix4().makeScale(0, 0, 0);
+    const zeroMat = this.zeroMat;
 
     for (let i = 0; i < 10; i++) {
       const colorIdx = i % colors.length;
@@ -2256,12 +2626,16 @@ export class ProceduralWorld {
     const fb = sharedModelLoader.getImmediateFallback('alpine-bear.glb');
     holder.add(fb);
 
+    const extraLights = GRAPHICS_PRESETS[this.graphicsPreset].enableExtraNightLights;
+
     const bearRimLight = new THREE.PointLight(0x9bc4ff, 5.5, 16, 1.25);
     bearRimLight.position.set(0, 2.0, 0.9);
+    bearRimLight.visible = extraLights;
     holder.add(bearRimLight);
 
     const bearEyeGlow = new THREE.PointLight(0xff3828, 2.2, 7, 1.4);
     bearEyeGlow.position.set(0, 1.15, -1.35);
+    bearEyeGlow.visible = extraLights;
     holder.add(bearEyeGlow);
 
     const bearEyeMat = new THREE.MeshBasicMaterial({
@@ -2301,7 +2675,16 @@ export class ProceduralWorld {
 
     holder.visible = false;
     this.propsRoot.add(holder);
-    this.chaser = { mesh: holder, absZ: 0, x: 0, speed: 0, started: false, time: 0 };
+    this.chaser = {
+      mesh: holder,
+      rimLight: bearRimLight,
+      eyeLight: bearEyeGlow,
+      absZ: 0,
+      x: 0,
+      speed: 0,
+      started: false,
+      time: 0,
+    };
   }
 
   updateNightHorror(dt: number, playerX: number, playerLocalZ: number, playerMs: number, halted: boolean): void {
@@ -2437,11 +2820,18 @@ export class ProceduralWorld {
 
   checkTreeCollision(playerX: number, playerLocalZ: number): boolean {
     const playerAbsZ = playerLocalZ + this.originZ;
-    for (let i = 0; i < this.treeCapacity; i++) {
-      if (!this.treeSlotsUsed[i]) continue;
-      const c = this.treeWorldCoords[i];
-      if (Math.abs(c.absZ - playerAbsZ) < 1.3 && Math.abs(c.x - playerX) < 1.15) {
-        return true;
+    const currentCz = Math.max(0, Math.floor(-playerAbsZ / CHUNK_L));
+    for (let cz = currentCz - 1; cz <= currentCz + 1; cz++) {
+      const chunk = this.chunks.get(cz);
+      if (!chunk) continue;
+      const indices = chunk.treeIndices;
+      for (let j = 0; j < indices.length; j++) {
+        const slot = indices[j];
+        if (!this.treeSlotsUsed[slot]) continue;
+        const c = this.treeWorldCoords[slot];
+        if (Math.abs(c.absZ - playerAbsZ) < 1.3 && Math.abs(c.x - playerX) < 1.15) {
+          return true;
+        }
       }
     }
     return false;
@@ -2484,7 +2874,10 @@ export class ProceduralWorld {
       d.dispose();
     }
     this.extraDisposables = [];
-    this.terrainMat.dispose();
+    for (const mat of this.terrainMaterials.values()) {
+      mat.dispose();
+    }
+    this.terrainMaterials.clear();
     this.floodPoolTex.dispose();
     this.floodPoolMat.dispose();
     this.floodLampMat.dispose();
@@ -2504,6 +2897,19 @@ export class ProceduralWorld {
     this.sharedCrevassePostMat.dispose();
     if (this.treeShadowMat) this.treeShadowMat.dispose();
 
+    for (const mat of [
+      this.treeTrunkStdMat,
+      this.treeTrunkLambMat,
+      this.treeFoliageStdMat,
+      this.treeFoliageLambMat,
+      this.treeSnowStdMat,
+      this.treeSnowLambMat,
+      this.rockStdMat,
+      this.rockLambMat,
+    ]) {
+      mat?.dispose();
+    }
+
     for (const im of [
       this.treeTrunkInstanced,
       this.treeFoliageInstanced,
@@ -2513,7 +2919,6 @@ export class ProceduralWorld {
     ]) {
       if (im) {
         im.geometry.dispose();
-        (im.material as THREE.Material).dispose();
       }
     }
 

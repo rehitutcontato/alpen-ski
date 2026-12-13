@@ -394,68 +394,145 @@ export const ACADEMY_MISSIONS: MissionDef[] = [
   },
 ];
 
-export const GRAPHICS_PRESETS: Record<
-  GraphicsPreset,
-  {
-    label: string;
-    detail: string;
-    dprCap: number;
-    shadows: boolean;
-    shadowSize: number;
-    drawDistanceChunks: number;
-    particleScale: number;
-    treeDensity: number;
-  }
-> = {
+export interface GraphicsPresetConfig {
+  label: string;
+  shortTag: string;
+  detail: string;
+  dprCap: number;
+  antialias: boolean;
+  shadows: boolean;
+  shadowSoft: boolean;
+  shadowSize: number;
+  shadowFrustum: number;
+  treeShadows: boolean;
+  contactShadows: boolean;
+  enableBloom: boolean;
+  enableIbl: boolean;
+  enableCloudSea: boolean;
+  enableFrostShader: boolean;
+  enableExtraNightLights: boolean;
+  shaderTier: GraphicsPreset;
+  pineLod: 'high' | 'medium' | 'low';
+  drawDistanceChunks: number;
+  particleScale: number;
+  treeDensity: number;
+}
+
+export const GRAPHICS_PRESETS: Record<GraphicsPreset, GraphicsPresetConfig> = {
   ultra: {
     label: 'Ultra',
-    detail: 'DPR nativo, sombras 2048px, partículas máximas',
+    shortTag: 'HDR + Bloom + Sombras 1.5K',
+    detail: 'DPR até 2.0x, Bloom HDR 1/2-res, IBL estúdio, sombras suaves e brilho de cristais na neve',
     dprCap: 2.0,
+    antialias: true,
     shadows: true,
-    shadowSize: 2048,
-    drawDistanceChunks: 11,
+    shadowSoft: true,
+    shadowSize: 1536,
+    shadowFrustum: 68,
+    treeShadows: true,
+    contactShadows: true,
+    enableBloom: true,
+    enableIbl: true,
+    enableCloudSea: true,
+    enableFrostShader: true,
+    enableExtraNightLights: true,
+    shaderTier: 'ultra',
+    pineLod: 'high',
+    drawDistanceChunks: 10,
     particleScale: 1.0,
     treeDensity: 1.0,
   },
   alto: {
     label: 'Alto',
-    detail: 'DPR até 1.5x, sombras 1024px, ótimo equilíbrio',
-    dprCap: 1.5,
+    shortTag: 'Sombras 1K + IBL (Sem Bloom)',
+    detail: 'DPR até 1.35x, sombras 1024px PCF rápidas, IBL ativo e render direto 1-pass sem pós-FX pesado',
+    dprCap: 1.35,
+    antialias: true,
     shadows: true,
+    shadowSoft: false,
     shadowSize: 1024,
-    drawDistanceChunks: 9,
-    particleScale: 0.8,
-    treeDensity: 0.85,
+    shadowFrustum: 52,
+    treeShadows: false,
+    contactShadows: true,
+    enableBloom: false,
+    enableIbl: true,
+    enableCloudSea: true,
+    enableFrostShader: true,
+    enableExtraNightLights: true,
+    shaderTier: 'alto',
+    pineLod: 'high',
+    drawDistanceChunks: 8,
+    particleScale: 0.7,
+    treeDensity: 0.8,
   },
   medio: {
     label: 'Médio',
-    detail: 'DPR 1.25x, sem sombras pesadas, 60 FPS fluido',
-    dprCap: 1.25,
+    shortTag: 'Sem Sombras + PBR Limpo',
+    detail: 'DPR 1.0x, sem ShadowMap/IBL/Bloom, AO de contato nas árvores, 60 FPS fluido em GPUs médias',
+    dprCap: 1.0,
+    antialias: false,
     shadows: false,
+    shadowSoft: false,
     shadowSize: 512,
-    drawDistanceChunks: 8,
-    particleScale: 0.55,
-    treeDensity: 0.65,
+    shadowFrustum: 45,
+    treeShadows: false,
+    contactShadows: true,
+    enableBloom: false,
+    enableIbl: false,
+    enableCloudSea: false,
+    enableFrostShader: false,
+    enableExtraNightLights: false,
+    shaderTier: 'medio',
+    pineLod: 'medium',
+    drawDistanceChunks: 7,
+    particleScale: 0.45,
+    treeDensity: 0.6,
   },
   baixo: {
     label: 'Baixo',
-    detail: 'DPR 1.0x, geometria enxuta para notebooks',
-    dprCap: 1.0,
+    shortTag: 'Intel HD / Notebooks Antigos',
+    detail: 'Escala 0.85x, shader Lambert ultrarrápido (1 textura), pinheiros LOD médio e neblina limpa',
+    dprCap: 0.85,
+    antialias: false,
     shadows: false,
-    shadowSize: 512,
-    drawDistanceChunks: 6,
-    particleScale: 0.35,
-    treeDensity: 0.45,
+    shadowSoft: false,
+    shadowSize: 256,
+    shadowFrustum: 40,
+    treeShadows: false,
+    contactShadows: true,
+    enableBloom: false,
+    enableIbl: false,
+    enableCloudSea: false,
+    enableFrostShader: false,
+    enableExtraNightLights: false,
+    shaderTier: 'baixo',
+    pineLod: 'medium',
+    drawDistanceChunks: 5,
+    particleScale: 0.28,
+    treeDensity: 0.42,
   },
   potato: {
-    label: 'Anti-Lag / Potato',
-    detail: 'DPR 0.75x, partículas mínimas, máxima taxa de quadros',
-    dprCap: 0.75,
+    label: 'Potato',
+    shortTag: 'Máximo FPS · Zero Fillrate',
+    detail: 'Escala 0.65x, zero texturas extras no terreno/céu, LOD mínimo e partículas enxutas',
+    dprCap: 0.65,
+    antialias: false,
     shadows: false,
+    shadowSoft: false,
     shadowSize: 256,
-    drawDistanceChunks: 5,
-    particleScale: 0.15,
-    treeDensity: 0.25,
+    shadowFrustum: 36,
+    treeShadows: false,
+    contactShadows: false,
+    enableBloom: false,
+    enableIbl: false,
+    enableCloudSea: false,
+    enableFrostShader: false,
+    enableExtraNightLights: false,
+    shaderTier: 'potato',
+    pineLod: 'low',
+    drawDistanceChunks: 4,
+    particleScale: 0.12,
+    treeDensity: 0.24,
   },
 };
 

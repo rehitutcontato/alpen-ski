@@ -45,6 +45,10 @@ export class PhysicsEngine {
   private runConfig: RunConfig;
   private tmpNormal = new THREE.Vector3();
   private tmpForward = new THREE.Vector3();
+  private tmpTanFwd = new THREE.Vector3();
+  private tmpGravVec = new THREE.Vector3(0, -GRAVITY, 0);
+  private tmpGravTan = new THREE.Vector3();
+  private tmpTargetVel = new THREE.Vector3();
 
   constructor(
     world: ProceduralWorld,
@@ -211,14 +215,16 @@ export class PhysicsEngine {
       // Forward unit vector in world XZ
       this.tmpForward.set(-Math.sin(s.headingYaw), 0, -Math.cos(s.headingYaw)).normalize();
       // Project forward vector onto terrain slope tangent
-      const tangentForward = this.tmpForward
-        .clone()
+      const tangentForward = this.tmpTanFwd
+        .copy(this.tmpForward)
         .addScaledVector(normal, -this.tmpForward.dot(normal))
         .normalize();
 
       // Gravity along slope tangent
-      const gravVec = new THREE.Vector3(0, -GRAVITY, 0);
-      const gravTangent = gravVec.clone().addScaledVector(normal, -gravVec.dot(normal));
+      this.tmpGravVec.set(0, -GRAVITY, 0);
+      const gravTangent = this.tmpGravTan
+        .copy(this.tmpGravVec)
+        .addScaledVector(normal, -this.tmpGravVec.dot(normal));
       const gravAlongHeading = gravTangent.dot(tangentForward);
 
       // Normal force magnitude
@@ -259,7 +265,7 @@ export class PhysicsEngine {
 
       // Blend velocity smoothly onto ski/board track (carving rails vs drift on ice/brake)
       const trackLock = s.braking || s.surface === 'ice' ? 4.5 : 10.5 * Math.min(1.3, gripMult);
-      const targetVel = tangentForward.multiplyScalar(forwardSpeed);
+      const targetVel = this.tmpTargetVel.copy(tangentForward).multiplyScalar(forwardSpeed);
       s.vel.lerp(targetVel, 1 - Math.exp(-clampedDt * trackLock));
 
       // Ollie / Jump impulse

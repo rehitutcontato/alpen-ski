@@ -265,39 +265,45 @@ export const App: React.FC = () => {
     };
   }, [activeRun, ensureAudio, handleToggleMute]);
 
-  const handleTogglePause = () => {
+  const handleTogglePause = useCallback(() => {
     setPaused((prev) => {
       const next = !prev;
       engineRef.current?.setPaused(next);
       return next;
     });
-  };
+  }, []);
 
-  const handleRestartRun = () => {
+  const handleRestartRun = useCallback(() => {
     setNewlyUnlocked([]);
     setPaused(false);
     engineRef.current?.restartRun();
-  };
+  }, []);
 
-  const handleExitToHub = () => {
+  const handleExitToHub = useCallback(() => {
     engineRef.current?.dispose();
     engineRef.current = null;
     setActiveRun(null);
     setPaused(false);
-  };
+  }, []);
 
-  const handleTouchInput = (partial: Partial<InputState>) => {
+  const handleTouchInput = useCallback((partial: Partial<InputState>) => {
     engineRef.current?.setTouchInput(partial);
-  };
+  }, []);
 
-  const handleToggleCamera = () => {
+  const handleToggleCamera = useCallback(() => {
     engineRef.current?.toggleCameraMode();
-  };
+  }, []);
+
+  const handleOpenInRunSettings = useCallback(() => {
+    setPaused(true);
+    engineRef.current?.setPaused(true);
+    setSettingsOpen(true);
+  }, []);
 
   const showTouchControls = Boolean(activeRun) && (isTouchDevice || session.graphics.previewTouchUI);
 
   return (
-    <div className="app-shell">
+    <div className="app-shell" data-graphics={session.graphics.preset}>
       <PortraitRotateGuard />
 
       {!activeRun && (
@@ -337,6 +343,7 @@ export const App: React.FC = () => {
           <GameHUD
             telemetry={telemetry}
             runConfig={activeRun}
+            graphicsPreset={session.graphics.preset}
             paused={paused}
             showFps={session.graphics.showFps}
             muted={session.audio.muted}
@@ -345,6 +352,7 @@ export const App: React.FC = () => {
             onTogglePause={handleTogglePause}
             onToggleCamera={handleToggleCamera}
             onToggleMute={handleToggleMute}
+            onOpenSettings={handleOpenInRunSettings}
             onRestart={handleRestartRun}
             onExitToHub={handleExitToHub}
           />

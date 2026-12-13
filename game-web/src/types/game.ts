@@ -75,6 +75,7 @@ export interface GraphicsSettings {
   preset: GraphicsPreset;
   showFps: boolean;
   previewTouchUI: boolean;
+  dynamicResolution: boolean;
 }
 
 export interface AudioSettings {

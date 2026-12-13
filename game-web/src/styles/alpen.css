@@ -390,3 +390,47 @@ body,
   background: rgba(3, 6, 12, 0.78);
   backdrop-filter: blur(12px);
 }
+
+/* Zero compositor blur over live 3D WebGL canvas (prevents Chromium/ANGLE GPU readback stall) */
+.hud-overlay .alpen-panel {
+  background: var(--alum-grad), rgba(10, 15, 24, 0.88);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+.app-shell[data-graphics='medio'] .alpen-panel,
+.app-shell[data-graphics='baixo'] .alpen-panel,
+.app-shell[data-graphics='potato'] .alpen-panel,
+.app-shell[data-graphics='medio'] .touch-btn,
+.app-shell[data-graphics='baixo'] .touch-btn,
+.app-shell[data-graphics='potato'] .touch-btn {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  background: rgba(10, 15, 24, 0.9);
+}
+
+.app-shell[data-graphics='medio'] .modal-backdrop,
+.app-shell[data-graphics='baixo'] .modal-backdrop,
+.app-shell[data-graphics='potato'] .modal-backdrop {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  background: rgba(3, 6, 12, 0.88);
+}
+
+.danger-vignette-css {
+  position: fixed;
+  inset: 0;
+  z-index: 19;
+  pointer-events: none;
+  background: radial-gradient(circle at center, transparent 48%, rgba(220, 38, 38, 0.42) 100%);
+  animation: dangerPulse 0.85s ease-in-out infinite alternate;
+}
+
+@keyframes dangerPulse {
+  from {
+    opacity: 0.45;
+  }
+  to {
+    opacity: 0.92;
+  }
+}

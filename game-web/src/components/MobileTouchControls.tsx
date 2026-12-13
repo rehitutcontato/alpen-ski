@@ -52,7 +52,7 @@ export const PortraitRotateGuard: React.FC = () => {
   );
 };
 
-export const MobileTouchControls: React.FC<MobileTouchControlsProps> = ({
+export const MobileTouchControls: React.FC<MobileTouchControlsProps> = React.memo(({
   visible,
   airborne,
   onInput,
@@ -206,4 +206,4 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = ({
       </div>
     </div>
   );
-};
+});

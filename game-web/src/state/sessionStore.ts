@@ -1,9 +1,16 @@
-import { AI_RIVALS_SEED, APPAREL_CATALOG, EQUIPMENT_CATALOG } from '../data/catalog';
-import { LeaderboardEntry, MissionId, SessionState } from '../types/game';
+import {
+  AI_RIVALS_SEED,
+  APPAREL_CATALOG,
+  EQUIPMENT_CATALOG,
+  GRAPHICS_PRESETS,
+} from '../data/catalog';
+import { detectHardwareProfile } from '../engine/HardwareProfile';
+import { GraphicsPreset, LeaderboardEntry, MissionId, SessionState } from '../types/game';
 
 const SESSION_KEY = 'alpen_session_v1';
 
 export function createInitialSession(): SessionState {
+  const hw = detectHardwareProfile();
   return {
     playerName: 'Piloto Alpino',
     honorPoints: 0,
@@ -15,9 +22,10 @@ export function createInitialSession(): SessionState {
     bestMissionTimes: {},
     leaderboard: [...AI_RIVALS_SEED],
     graphics: {
-      preset: 'alto',
+      preset: hw.recommendedPreset,
       showFps: true,
       previewTouchUI: false,
+      dynamicResolution: true,
     },
     audio: {
       master: 0.85,
@@ -37,10 +45,18 @@ export function loadSession(): SessionState {
     if (!raw) return createInitialSession();
     const parsed = JSON.parse(raw) as Partial<SessionState>;
     const base = createInitialSession();
+    const rawPreset = parsed.graphics?.preset;
+    const validPreset: GraphicsPreset =
+      rawPreset && rawPreset in GRAPHICS_PRESETS ? rawPreset : base.graphics.preset;
     return {
       ...base,
       ...parsed,
-      graphics: { ...base.graphics, ...(parsed.graphics ?? {}) },
+      graphics: {
+        ...base.graphics,
+        ...(parsed.graphics ?? {}),
+        preset: validPreset,
+        dynamicResolution: parsed.graphics?.dynamicResolution ?? true,
+      },
       audio: { ...base.audio, ...(parsed.audio ?? {}) },
       unlockedEquipmentIds:
         Array.isArray(parsed.unlockedEquipmentIds) && parsed.unlockedEquipmentIds.length > 0

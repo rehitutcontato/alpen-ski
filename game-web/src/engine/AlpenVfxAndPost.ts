@@ -252,11 +252,41 @@ export function createContactShadowTexture(size = 128): THREE.DataTexture {
   return finalizeDataTexture(data, size, THREE.ClampToEdgeWrapping, true);
 }
 
+/**
+ * Seamless tileable FBM noise texture for sky cirrus clouds, Milky Way rifts, and cloud sea.
+ *  R = coarse smooth cloud FBM
+ *  G = medium detail FBM
+ *  B = warped ridge blend
+ *  A = 255
+ */
+export function createCloudNoiseTexture(size = 128): THREE.DataTexture {
+  const data = new Uint8Array(size * size * 4);
+  for (let y = 0; y < size; y += 1) {
+    const v = y / size;
+    for (let x = 0; x < size; x += 1) {
+      const u = x / size;
+      const wx = periodicFbm(u, v, 3, 3, 2, 13) - 0.5;
+      const wy = periodicFbm(u, v, 3, 3, 2, 37) - 0.5;
+      const coarse = periodicFbm(u + wx * 0.12, v + wy * 0.12, 3, 3, 4, 61);
+      const fine = periodicFbm(u - wy * 0.08, v + wx * 0.08, 6, 6, 3, 97);
+      const ridge = Math.max(0, Math.min(1, 1.0 - Math.abs(coarse * 2 - 1) * 0.9));
+
+      const idx = (y * size + x) * 4;
+      data[idx] = Math.round(coarse * 255);
+      data[idx + 1] = Math.round(fine * 255);
+      data[idx + 2] = Math.round(ridge * 255);
+      data[idx + 3] = 255;
+    }
+  }
+  return finalizeDataTexture(data, size, THREE.RepeatWrapping, true);
+}
+
 export interface AlpenTextureSuite {
   snowDetailTex: THREE.DataTexture;
   powderPuffTex: THREE.DataTexture;
   iceGlintTex: THREE.DataTexture;
   contactShadowTex: THREE.DataTexture;
+  cloudNoiseTex: THREE.DataTexture;
   dispose: () => void;
 }
 
@@ -281,17 +311,20 @@ export function createAlpenTextureSuite(mobile = false): AlpenTextureSuite {
   const powderPuffTex = createPowderPuffTexture(192);
   const iceGlintTex = createIceGlintTexture(128);
   const contactShadowTex = createContactShadowTexture(128);
+  const cloudNoiseTex = createCloudNoiseTexture(128);
 
   return {
     snowDetailTex,
     powderPuffTex,
     iceGlintTex,
     contactShadowTex,
+    cloudNoiseTex,
     dispose() {
       snowDetailTex.dispose();
       powderPuffTex.dispose();
       iceGlintTex.dispose();
       contactShadowTex.dispose();
+      cloudNoiseTex.dispose();
     },
   };
 }

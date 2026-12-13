@@ -8,6 +8,7 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import {
   ACADEMY_MISSIONS,
   GRAPHICS_PRESETS,
+  GraphicsPresetConfig,
 } from '../data/catalog';
 import {
   ApparelItem,
@@ -15,6 +16,7 @@ import {
   CameraMode,
   EquipmentItem,
   GrabType,
+  GraphicsPreset,
   GraphicsSettings,
   InputState,
   RunConfig,
@@ -28,6 +30,7 @@ import {
 } from './AlpenVfxAndPost';
 import { AudioEngine } from './AudioEngine';
 import { CameraAndPOVRig } from './CameraAndPOVRig';
+import { detectHardwareProfile, HardwareProfile } from './HardwareProfile';
 import { sharedModelLoader } from './ModelLoader';
 import { MultiplayerManager } from './MultiplayerManager';
 import { PhysicsEngine } from './PhysicsEngine';
@@ -60,6 +63,14 @@ export interface AlpenDiagnostics {
   speedKmh: number;
   slopeDeg: number;
   bloomEnabled: boolean;
+  preset: GraphicsPreset;
+  shaderTier: GraphicsPreset;
+  effectiveDpr: number;
+  dynamicResScale: number;
+  shadowsEnabled: boolean;
+  iblEnabled: boolean;
+  gpuLabel: string;
+  recommendedPreset: GraphicsPreset;
 }
 
 declare global {
@@ -78,6 +89,7 @@ export class AlpenEngine {
   private texSuite: AlpenTextureSuite;
 
   private composer: EffectComposer | null = null;
+  private postRt: THREE.WebGLRenderTarget | null = null;
   private bloomPass: UnrealBloomPass | null = null;
   private alpenPostPass: ShaderPass | null = null;
   private useBloom = false;
@@ -97,6 +109,15 @@ export class AlpenEngine {
   private apparel: ApparelItem;
   private playerName: string;
   private graphicsPreset: GraphicsSettings['preset'] = 'alto';
+  private hardwareProfile: HardwareProfile;
+  private softGL = false;
+  private effectiveDpr = 1;
+  private dynamicResolutionEnabled = true;
+  private dynamicResScale = 1.0;
+  private dynResCheckAccum = 0;
+  private dynResCooldown = 0;
+  private lastShadowState = false;
+  private lastIblState = false;
   private callbacks: EngineCallbacks;
 
   private rafId = 0;
@@ -158,6 +179,11 @@ export class AlpenEngine {
     this.audio = params.audioEngine;
     this.callbacks = params.callbacks;
 
+    this.hardwareProfile = detectHardwareProfile();
+    this.graphicsPreset = params.graphics.preset;
+    this.dynamicResolutionEnabled = params.graphics.dynamicResolution ?? true;
+    const initialCfg = GRAPHICS_PRESETS[params.graphics.preset];
+
     sharedModelLoader.preloadAll();
 
     this.scene = new THREE.Scene();
@@ -166,7 +192,10 @@ export class AlpenEngine {
     this.camera = new THREE.PerspectiveCamera(84, w / h, 0.14, 6500);
 
     this.renderer = new THREE.WebGLRenderer({
-      antialias: params.graphics.preset === 'ultra' || params.graphics.preset === 'alto',
+      antialias:
+        !this.hardwareProfile.isLowEnd &&
+        !this.hardwareProfile.isSoftware &&
+        initialCfg.antialias,
       powerPreference: 'high-performance',
     });
     this.renderer.setSize(w, h);
@@ -176,28 +205,8 @@ export class AlpenEngine {
       params.runConfig.timeOfDay === 'noite-tenebrosa' ? 1.0 : 1.04;
     this.renderer.info.autoReset = false;
 
-    const isSoftGL = this.isSoftwareWebGL();
-    // Bake studio IBL environment map on hardware GPUs so metal edges and glass reflect crisply
-    if (!isSoftGL) {
-      try {
-        const pmrem = new THREE.PMREMGenerator(this.renderer);
-        const roomEnv = new RoomEnvironment();
-        this.envRT = pmrem.fromScene(roomEnv, 0.04);
-        this.scene.environment = this.envRT.texture;
-        this.scene.environmentIntensity =
-          params.runConfig.timeOfDay === 'noite-tenebrosa'
-            ? 0.02
-            : params.runConfig.timeOfDay === 'noite-iluminada'
-              ? 0.07
-              : params.runConfig.timeOfDay === 'entardecer'
-                ? 0.22
-                : 0.28;
-        roomEnv.dispose();
-        pmrem.dispose();
-      } catch {
-        // Safe fallback if PMREM unavailable on minimal WebGL
-      }
-    }
+    const isSoftGL = this.hardwareProfile.isSoftware || this.isSoftwareWebGL();
+    this.softGL = isSoftGL;
 
     const isMobilePreset =
       params.graphics.preset === 'baixo' || params.graphics.preset === 'potato';
@@ -212,7 +221,7 @@ export class AlpenEngine {
     if (isSoftGL) {
       this.world.setForceShadowsDisabled(true);
     }
-    this.skyVista = new AlpineSkyAndVista(this.scene);
+    this.skyVista = new AlpineSkyAndVista(this.scene, this.texSuite, params.graphics.preset);
     this.skyVista.applyAtmosphere(
       this.runConfig.timeOfDay,
       this.runConfig.weather,
@@ -225,7 +234,8 @@ export class AlpenEngine {
       this.camera,
       this.equipment,
       this.apparel,
-      this.runConfig.timeOfDay
+      this.runConfig.timeOfDay,
+      params.graphics.preset
     );
     this.particles = new SnowTrailAndParticles(
       this.scene,
@@ -236,7 +246,6 @@ export class AlpenEngine {
     );
     this.multiplayer = new MultiplayerManager(this.scene, this.world, this.runConfig);
 
-    this.initPostProcessing(w, h);
     this.applyGraphics(params.graphics);
     this.container.appendChild(this.renderer.domElement);
 
@@ -269,13 +278,33 @@ export class AlpenEngine {
     return false;
   }
 
-  private initPostProcessing(w: number, h: number): void {
-    if (this.isSoftwareWebGL()) {
-      this.composer = null;
-      this.bloomPass = null;
-      this.alpenPostPass = null;
+  private ensureEnvMap(): void {
+    if (this.envRT) {
+      this.scene.environment = this.envRT.texture;
       return;
     }
+    try {
+      const pmrem = new THREE.PMREMGenerator(this.renderer);
+      const roomEnv = new RoomEnvironment();
+      this.envRT = pmrem.fromScene(roomEnv, 0.04);
+      this.scene.environment = this.envRT.texture;
+      this.scene.environmentIntensity =
+        this.runConfig.timeOfDay === 'noite-tenebrosa'
+          ? 0.02
+          : this.runConfig.timeOfDay === 'noite-iluminada'
+            ? 0.07
+            : this.runConfig.timeOfDay === 'entardecer'
+              ? 0.22
+              : 0.28;
+      roomEnv.dispose();
+      pmrem.dispose();
+    } catch {
+      // Safe fallback if PMREM unavailable on minimal WebGL
+    }
+  }
+
+  private ensurePostProcessing(w: number, h: number): void {
+    if (this.composer || this.softGL) return;
     const gl = this.renderer.getContext();
     const supportsHalfFloatRT = this.renderer.capabilities.isWebGL2
       ? Boolean(
@@ -284,9 +313,6 @@ export class AlpenEngine {
         )
       : Boolean(gl.getExtension('EXT_color_buffer_half_float'));
     if (!supportsHalfFloatRT) {
-      this.composer = null;
-      this.bloomPass = null;
-      this.alpenPostPass = null;
       return;
     }
     try {
@@ -301,8 +327,10 @@ export class AlpenEngine {
       const bloomThreshold = isHorrorNight ? 1.15 : isLitNight ? 1.45 : 1.75;
       const bloomStrength = isHorrorNight ? 0.24 : isLitNight ? 0.18 : 0.14;
       const bloomRadius = isHorrorNight ? 0.26 : 0.18;
+      const bloomW = Math.max(160, Math.floor(w * 0.5));
+      const bloomH = Math.max(120, Math.floor(h * 0.5));
       const bloom = new UnrealBloomPass(
-        new THREE.Vector2(w, h),
+        new THREE.Vector2(bloomW, bloomH),
         bloomStrength,
         bloomRadius,
         bloomThreshold
@@ -311,13 +339,31 @@ export class AlpenEngine {
       composer.addPass(new OutputPass());
       const postPass = createAlpenPostPass(w / Math.max(1, h));
       composer.addPass(postPass);
+      this.postRt = rt;
       this.composer = composer;
       this.bloomPass = bloom;
       this.alpenPostPass = postPass;
     } catch {
-      this.composer = null;
-      this.bloomPass = null;
+      this.disposePostProcessing();
+    }
+  }
+
+  private disposePostProcessing(): void {
+    if (this.alpenPostPass) {
+      this.alpenPostPass.dispose();
       this.alpenPostPass = null;
+    }
+    if (this.bloomPass) {
+      this.bloomPass.dispose();
+      this.bloomPass = null;
+    }
+    if (this.composer) {
+      this.composer.dispose();
+      this.composer = null;
+    }
+    if (this.postRt) {
+      this.postRt.dispose();
+      this.postRt = null;
     }
   }
 
@@ -383,25 +429,95 @@ export class AlpenEngine {
     this.rig.setEquipmentAndApparel(equipment, apparel);
   }
 
-  applyGraphics(graphics: GraphicsSettings): void {
-    this.graphicsPreset = graphics.preset;
-    const cfg = GRAPHICS_PRESETS[graphics.preset];
-    const softGL = this.isSoftwareWebGL();
-    const dpr = softGL ? 1 : Math.min(window.devicePixelRatio || 1, cfg.dprCap);
-    this.renderer.setPixelRatio(dpr);
-    this.renderer.shadowMap.enabled = !softGL && cfg.shadows;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    this.useBloom =
-      Boolean(this.composer) && (graphics.preset === 'ultra' || graphics.preset === 'alto');
+  private applyResolutionAndComposerSize(): void {
+    const cfg: GraphicsPresetConfig = GRAPHICS_PRESETS[this.graphicsPreset];
+    const cap = this.softGL ? Math.min(1, cfg.dprCap) : cfg.dprCap;
+    const baseDpr = Math.min(window.devicePixelRatio || 1, cap);
+    const scale = this.dynamicResolutionEnabled && !this.softGL ? this.dynamicResScale : 1.0;
+    this.effectiveDpr = Math.max(0.5, Number((baseDpr * scale).toFixed(3)));
+    this.renderer.setPixelRatio(this.effectiveDpr);
+
     if (this.composer && this.container) {
       const w = Math.max(320, this.container.clientWidth);
       const h = Math.max(240, this.container.clientHeight);
-      this.composer.setPixelRatio(dpr);
+      this.composer.setPixelRatio(this.effectiveDpr);
       this.composer.setSize(w, h);
+      if (this.bloomPass) {
+        this.bloomPass.setSize(
+          Math.max(160, Math.floor(w * this.effectiveDpr * 0.5)),
+          Math.max(120, Math.floor(h * this.effectiveDpr * 0.5))
+        );
+      }
+      if (this.alpenPostPass) {
+        this.alpenPostPass.uniforms.uAspect.value = w / Math.max(1, h);
+      }
     }
-    this.world?.setForceShadowsDisabled(softGL);
+  }
+
+  applyGraphics(graphics: GraphicsSettings): void {
+    const presetChanged = this.graphicsPreset !== graphics.preset;
+    this.graphicsPreset = graphics.preset;
+    this.dynamicResolutionEnabled = graphics.dynamicResolution ?? true;
+    if (presetChanged || !this.dynamicResolutionEnabled) {
+      this.dynamicResScale = 1.0;
+      this.dynResCheckAccum = 0;
+      this.dynResCooldown = 0;
+    }
+
+    const cfg: GraphicsPresetConfig = GRAPHICS_PRESETS[graphics.preset];
+    const shadowsEnabled = !this.softGL && cfg.shadows;
+    const nextShadowType = cfg.shadowSoft ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
+    const shadowChanged =
+      shadowsEnabled !== this.lastShadowState ||
+      this.renderer.shadowMap.type !== nextShadowType;
+
+    this.renderer.shadowMap.enabled = shadowsEnabled;
+    this.renderer.shadowMap.type = nextShadowType;
+    this.renderer.shadowMap.autoUpdate = true;
+    this.lastShadowState = shadowsEnabled;
+
+    const iblEnabled = !this.softGL && cfg.enableIbl;
+    const iblChanged = iblEnabled !== this.lastIblState;
+    if (iblEnabled) {
+      this.ensureEnvMap();
+    } else {
+      this.scene.environment = null;
+    }
+    this.lastIblState = iblEnabled;
+
+    const w = Math.max(320, this.container.clientWidth);
+    const h = Math.max(240, this.container.clientHeight);
+    if (!this.softGL && cfg.enableBloom) {
+      this.ensurePostProcessing(w, h);
+      this.useBloom = Boolean(this.composer);
+    } else {
+      this.useBloom = false;
+      this.disposePostProcessing();
+    }
+
+    this.applyResolutionAndComposerSize();
+
+    this.world?.setForceShadowsDisabled(this.softGL);
     this.world?.applyGraphics(graphics.preset);
+    this.skyVista?.applyGraphics(graphics.preset);
+    this.rig?.applyGraphics(graphics.preset);
     this.particles?.applyGraphics(graphics.preset);
+
+    if (shadowChanged || iblChanged) {
+      this.scene.traverse((obj) => {
+        const mesh = obj as THREE.Mesh;
+        if (!mesh.isMesh || !mesh.material) return;
+        const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+        for (let i = 0; i < mats.length; i++) {
+          const mat = mats[i];
+          if (mat && 'needsUpdate' in mat) {
+            mat.needsUpdate = true;
+          }
+        }
+      });
+    }
+
+    this.lastHudMs = 0;
   }
 
   restartRun(): void {
@@ -417,9 +533,8 @@ export class AlpenEngine {
       this.graphicsPreset,
       this.texSuite
     );
-    if (this.isSoftwareWebGL()) {
-      this.world.setForceShadowsDisabled(true);
-    }
+    this.world.setForceShadowsDisabled(this.softGL);
+    this.world.applyGraphics(this.graphicsPreset);
     this.skyVista.applyAtmosphere(
       this.runConfig.timeOfDay,
       this.runConfig.weather,
@@ -455,15 +570,7 @@ export class AlpenEngine {
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(w, h);
-    if (this.composer) {
-      this.composer.setSize(w, h);
-    }
-    if (this.bloomPass) {
-      this.bloomPass.resolution.set(w, h);
-    }
-    if (this.alpenPostPass) {
-      this.alpenPostPass.uniforms.uAspect.value = w / Math.max(1, h);
-    }
+    this.applyResolutionAndComposerSize();
   };
 
   private buildInputState(): InputState {
@@ -616,9 +723,10 @@ export class AlpenEngine {
     }
 
     const nowMs = performance.now();
-    if (forceHud || nowMs - this.lastHudMs > 50 || phys.crashed || this.runFinished) {
+    if (forceHud || nowMs - this.lastHudMs >= 80 || phys.crashed || this.runFinished) {
       this.lastHudMs = nowMs;
       this.emitTelemetry(biomeName);
+      const cfg: GraphicsPresetConfig = GRAPHICS_PRESETS[this.graphicsPreset];
       window.__ALPEN_DIAGNOSTICS__ = {
         fps: this.currentFps,
         drawCalls: this.renderer.info.render.calls,
@@ -632,6 +740,14 @@ export class AlpenEngine {
         speedKmh: Math.round(phys.speedKmh),
         slopeDeg: Math.round(phys.slopeDeg),
         bloomEnabled: this.useBloom,
+        preset: this.graphicsPreset,
+        shaderTier: cfg.shaderTier,
+        effectiveDpr: this.effectiveDpr,
+        dynamicResScale: this.dynamicResScale,
+        shadowsEnabled: this.renderer.shadowMap.enabled,
+        iblEnabled: Boolean(this.scene.environment),
+        gpuLabel: this.hardwareProfile.gpuLabel,
+        recommendedPreset: this.hardwareProfile.recommendedPreset,
       };
     }
   }
@@ -678,6 +794,36 @@ export class AlpenEngine {
       this.currentFps = Math.round(this.fpsFrames / this.fpsClock);
       this.fpsFrames = 0;
       this.fpsClock = 0;
+    }
+
+    // Dynamic resolution scaler for steady frame pacing
+    if (
+      this.dynamicResolutionEnabled &&
+      !this.softGL &&
+      !this.paused &&
+      !this.runFinished &&
+      this.elapsedSec > 2.0
+    ) {
+      this.dynResCheckAccum += rawDt;
+      if (this.dynResCooldown > 0) {
+        this.dynResCooldown -= rawDt;
+      }
+      if (this.dynResCheckAccum >= 1.2) {
+        this.dynResCheckAccum = 0;
+        if (this.currentFps > 0 && this.currentFps < 42 && this.dynamicResScale > 0.62) {
+          this.dynamicResScale = Math.max(0.62, Number((this.dynamicResScale - 0.08).toFixed(2)));
+          this.dynResCooldown = 2.5;
+          this.applyResolutionAndComposerSize();
+        } else if (
+          this.currentFps >= 55 &&
+          this.dynamicResScale < 1.0 &&
+          this.dynResCooldown <= 0
+        ) {
+          this.dynamicResScale = Math.min(1.0, Number((this.dynamicResScale + 0.06).toFixed(2)));
+          this.dynResCooldown = 2.5;
+          this.applyResolutionAndComposerSize();
+        }
+      }
     }
 
     const biomeName = this.stepSimulationTick(rawDt);
@@ -984,17 +1130,10 @@ export class AlpenEngine {
     this.rig.dispose();
     this.particles.dispose();
     this.multiplayer.dispose();
-    if (this.alpenPostPass) {
-      this.alpenPostPass.dispose();
-    }
-    if (this.bloomPass) {
-      this.bloomPass.dispose();
-    }
-    if (this.composer) {
-      this.composer.dispose();
-    }
+    this.disposePostProcessing();
     if (this.envRT) {
       this.envRT.dispose();
+      this.envRT = null;
     }
     this.renderer.dispose();
     if (this.renderer.domElement.parentNode === this.container) {

@@ -7,16 +7,19 @@ import {
   Pause,
   Play,
   RotateCcw,
+  Sliders,
   Sparkles,
   Trophy,
   Volume2,
   VolumeX,
 } from 'lucide-react';
-import { RunConfig, TelemetrySnapshot } from '../types/game';
+import { GRAPHICS_PRESETS } from '../data/catalog';
+import { GraphicsPreset, RunConfig, TelemetrySnapshot } from '../types/game';
 
 interface GameHUDProps {
   telemetry: TelemetrySnapshot;
   runConfig: RunConfig;
+  graphicsPreset: GraphicsPreset;
   paused: boolean;
   showFps: boolean;
   muted: boolean;
@@ -25,13 +28,15 @@ interface GameHUDProps {
   onTogglePause: () => void;
   onToggleCamera: () => void;
   onToggleMute: () => void;
+  onOpenSettings: () => void;
   onRestart: () => void;
   onExitToHub: () => void;
 }
 
-export const GameHUD: React.FC<GameHUDProps> = ({
+export const GameHUD: React.FC<GameHUDProps> = React.memo(({
   telemetry,
   runConfig,
+  graphicsPreset,
   paused,
   showFps,
   muted,
@@ -40,6 +45,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
   onTogglePause,
   onToggleCamera,
   onToggleMute,
+  onOpenSettings,
   onRestart,
   onExitToHub,
 }) => {
@@ -47,6 +53,9 @@ export const GameHUD: React.FC<GameHUDProps> = ({
 
   return (
     <div className="hud-overlay">
+      {telemetry.nightChaserDistanceM != null && telemetry.nightChaserDistanceM < 38 && !telemetry.crashed && (
+        <div className="danger-vignette-css" />
+      )}
       {/* TOP BAR: Mission / Mode Status + Quick Action Pills */}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12 }}>
         <div className="alpen-panel hud-interactive" style={{ padding: '10px 14px', minWidth: 220, maxWidth: 380 }}>
@@ -207,6 +216,17 @@ export const GameHUD: React.FC<GameHUDProps> = ({
             <button className="alpen-btn" style={{ padding: '7px 10px' }} onClick={onToggleMute} title="Mudo (M)">
               {muted ? <VolumeX size={14} color="#ef4444" /> : <Volume2 size={14} />}
             </button>
+            <button
+              className="alpen-btn"
+              style={{ padding: '7px 10px' }}
+              onClick={onOpenSettings}
+              title="Gráficos & Áudio"
+            >
+              <Sliders size={14} />
+              <span className="mono" style={{ fontSize: '0.68rem' }}>
+                {GRAPHICS_PRESETS[graphicsPreset].label.toUpperCase()}
+              </span>
+            </button>
             <button className="alpen-btn" style={{ padding: '7px 10px' }} onClick={onTogglePause} title="Pausa (P/Esc)">
               {paused ? <Play size={14} /> : <Pause size={14} />}
             </button>
@@ -334,6 +354,9 @@ export const GameHUD: React.FC<GameHUDProps> = ({
             <button className="alpen-btn alpen-btn-primary" onClick={onTogglePause}>
               <Play size={16} /> Retomar Descida
             </button>
+            <button className="alpen-btn" onClick={onOpenSettings}>
+              <Sliders size={16} /> Gráficos & Áudio
+            </button>
             <button className="alpen-btn" onClick={onRestart}>
               <RotateCcw size={16} /> Reiniciar Pista
             </button>
@@ -428,4 +451,4 @@ export const GameHUD: React.FC<GameHUDProps> = ({
       )}
     </div>
   );
-};
+});

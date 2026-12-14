@@ -36,8 +36,11 @@ export function createInitialSession(): SessionState {
     tutorialSeen: false,
     preferredTime: 'dia',
     preferredWeather: 'sol',
+    preferredSector: 'resort',
   };
 }
+
+const VALID_SECTORS = new Set(['resort', 'zigzag', 'park', 'glacier', 'ridge']);
 
 export function loadSession(): SessionState {
   try {
@@ -48,9 +51,14 @@ export function loadSession(): SessionState {
     const rawPreset = parsed.graphics?.preset;
     const validPreset: GraphicsPreset =
       rawPreset && rawPreset in GRAPHICS_PRESETS ? rawPreset : base.graphics.preset;
+    const validSector =
+      parsed.preferredSector && VALID_SECTORS.has(parsed.preferredSector)
+        ? parsed.preferredSector
+        : base.preferredSector;
     return {
       ...base,
       ...parsed,
+      preferredSector: validSector,
       graphics: {
         ...base.graphics,
         ...(parsed.graphics ?? {}),

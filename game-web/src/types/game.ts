@@ -6,6 +6,8 @@ export type TimeOfDay = 'dia' | 'entardecer' | 'noite-iluminada' | 'noite-tenebr
 
 export type WeatherType = 'sol' | 'neve-firme' | 'nevasca';
 
+export type MountainSectorId = 'resort' | 'zigzag' | 'park' | 'glacier' | 'ridge';
+
 export type GraphicsPreset = 'ultra4k' | 'ultra' | 'alto' | 'medio' | 'baixo' | 'potato';
 
 export type EquipmentCategory = 'ski' | 'snowboard' | 'splitboard' | 'hover';
@@ -111,6 +113,7 @@ export interface SessionState {
   tutorialSeen: boolean;
   preferredTime: TimeOfDay;
   preferredWeather: WeatherType;
+  preferredSector: MountainSectorId;
 }
 
 export interface InputState {
@@ -133,6 +136,7 @@ export interface RunConfig {
   roomCode?: string;
   timeOfDay: TimeOfDay;
   weather: WeatherType;
+  startSector?: MountainSectorId;
 }
 
 export interface RemoteRivalSnapshot {

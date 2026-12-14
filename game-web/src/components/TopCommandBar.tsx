@@ -1,16 +1,16 @@
 import React from 'react';
 import {
+  ArrowLeft,
   Award,
   BookOpen,
   Music,
-  RotateCcw,
   Settings,
   Shield,
   Volume2,
   VolumeX,
 } from 'lucide-react';
-import { SessionState } from '../types/game';
 import { getApparelById, getEquipmentById } from '../data/catalog';
+import { SessionState } from '../types/game';
 
 interface TopCommandBarProps {
   session: SessionState;
@@ -21,7 +21,6 @@ interface TopCommandBarProps {
   onOpenSettings: () => void;
   onToggleSpotify: () => void;
   onToggleMute: () => void;
-  onResetSession: () => void;
 }
 
 export const TopCommandBar: React.FC<TopCommandBarProps> = ({
@@ -33,115 +32,117 @@ export const TopCommandBar: React.FC<TopCommandBarProps> = ({
   onOpenSettings,
   onToggleSpotify,
   onToggleMute,
-  onResetSession,
 }) => {
   const eq = getEquipmentById(session.equippedEquipmentId);
   const ap = getApparelById(session.equippedApparelId);
+  const isElectronFile =
+    typeof window !== 'undefined' && window.location.protocol === 'file:';
 
   return (
-    <header
-      className="alpen-panel"
-      style={{
-        height: 58,
-        margin: '8px max(12px, env(safe-area-inset-right)) 0 max(12px, env(safe-area-inset-left))',
-        padding: '0 14px',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        gap: 10,
-        borderRadius: 12,
-        position: 'relative',
-        zIndex: 40,
-      }}
-    >
-      {/* Brand + Equipped Summary */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0 }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+    <header className="top-command-bar">
+      <div className="top-command-bar__left">
+        {!isElectronFile && (
+          <a
+            href="../"
+            className="alpen-btn alpen-btn-icon"
+            title="Voltar ao site ALPEN"
+            aria-label="Voltar ao site ALPEN"
+          >
+            <ArrowLeft size={15} aria-hidden="true" />
+          </a>
+        )}
+
+        <div className="brand-lockup">
           <img
             src="./images/alpen-logo-mark.png"
             alt="ALPEN"
             onError={(e) => {
               (e.currentTarget as HTMLImageElement).style.display = 'none';
             }}
-            style={{ width: 28, height: 28, borderRadius: 6, objectFit: 'cover' }}
+            className="brand-lockup__mark"
+            width={26}
+            height={26}
           />
-          <div>
-            <div style={{ fontWeight: 700, fontSize: '0.98rem', letterSpacing: '0.14em', lineHeight: 1.05 }}>
-              ALPEN
-            </div>
-            <div className="mono" style={{ fontSize: '0.62rem', color: 'var(--text-muted)' }}>
-              PARVUS ORIGINALS
-            </div>
-          </div>
+          <span className="brand-lockup__word">ALPEN</span>
         </div>
 
         <div
-          className="alpen-badge"
-          style={{
-            borderColor: 'rgba(56, 189, 248, 0.35)',
-            color: '#e0f2fe',
-            background: 'rgba(14, 165, 233, 0.14)',
-          }}
-          title="Honra Win-Win: nunca é descontada ao desbloquear itens"
+          className="top-stat-chip tabular"
+          title="Honra Win-Win: acumulada na sessão e nunca descontada"
         >
-          <Award size={14} color="#38bdf8" />
-          <span>{session.honorPoints.toLocaleString('pt-BR')} HONRA</span>
+          <Award size={14} color="var(--accent-ice)" aria-hidden="true" />
+          <strong>{session.honorPoints.toLocaleString('pt-BR')}</strong>
+          <span className="nav-label">honra</span>
         </div>
 
-        {!inRun && (
-          <div className="alpen-badge" style={{ display: 'none' }} />
-        )}
-        <div
-          className="alpen-badge"
-          style={{ maxWidth: 280, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
-        >
-          <span>{eq.name}</span>
-          <span style={{ opacity: 0.45 }}>|</span>
-          <span style={{ color: '#cbd5e1' }}>{ap.brand}</span>
+        <div className="top-stat-chip top-loadout-pill" title={`${eq.name} · ${ap.brand}`}>
+          <span style={{ color: 'var(--ink)' }}>{eq.name}</span>
+          <span style={{ opacity: 0.4 }}>·</span>
+          <span>{ap.brand}</span>
         </div>
       </div>
 
-      {/* Actions */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-        <button className="alpen-btn" onClick={onOpenTutorial} title="Tutorial & Controles">
-          <BookOpen size={15} />
-          <span className="hide-xs">Tutorial</span>
-        </button>
-
+      <div className="top-command-bar__right">
         {!inRun && (
-          <button className="alpen-btn" onClick={onOpenArmory} title="Armory de Equipamentos & Trajes">
-            <Shield size={15} color="#38bdf8" />
-            <span>Armory ({session.unlockedEquipmentIds.length}/12)</span>
+          <button
+            type="button"
+            className="alpen-btn"
+            onClick={onOpenArmory}
+            aria-label={`Arsenal (${session.unlockedEquipmentIds.length} de 12 desbloqueados)`}
+            title="Arsenal de Equipamentos e Trajes"
+          >
+            <Shield size={15} color="var(--accent-ice)" aria-hidden="true" />
+            <span className="nav-label">
+              Arsenal ({session.unlockedEquipmentIds.length}/12)
+            </span>
           </button>
         )}
 
         <button
+          type="button"
           className={`alpen-btn ${spotifyOpen ? 'alpen-btn-primary' : ''}`}
           onClick={onToggleSpotify}
+          aria-label="Spotify House Deck"
           title="Spotify House Deck"
         >
-          <Music size={15} />
-          <span className="hide-xs">Spotify</span>
+          <Music size={15} aria-hidden="true" />
+          <span className="nav-label">Música</span>
         </button>
 
-        <button className="alpen-btn" onClick={onToggleMute} title="Silenciar Áudio (M)">
-          {session.audio.muted ? <VolumeX size={15} color="#ef4444" /> : <Volume2 size={15} />}
+        <button
+          type="button"
+          className="alpen-btn"
+          onClick={onOpenTutorial}
+          aria-label="Controles e Tutorial"
+          title="Controles e Tutorial"
+        >
+          <BookOpen size={15} aria-hidden="true" />
+          <span className="nav-label">Controles</span>
         </button>
 
-        <button className="alpen-btn" onClick={onOpenSettings} title="Gráficos & Áudio">
-          <Settings size={15} />
+        <button
+          type="button"
+          className="alpen-btn alpen-btn-icon"
+          onClick={onToggleMute}
+          aria-label={session.audio.muted ? 'Ativar áudio' : 'Silenciar áudio'}
+          title="Silenciar Áudio (M)"
+        >
+          {session.audio.muted ? (
+            <VolumeX size={15} color="var(--status-danger)" aria-hidden="true" />
+          ) : (
+            <Volume2 size={15} aria-hidden="true" />
+          )}
         </button>
 
-        {!inRun && (
-          <button
-            className="alpen-btn alpen-btn-danger"
-            onClick={onResetSession}
-            title="Resetar Sessão (sessionStorage)"
-          >
-            <RotateCcw size={14} />
-            <span className="hide-xs">Resetar Sessão</span>
-          </button>
-        )}
+        <button
+          type="button"
+          className="alpen-btn alpen-btn-icon"
+          onClick={onOpenSettings}
+          aria-label="Configurações de Gráficos e Áudio"
+          title="Gráficos e Áudio"
+        >
+          <Settings size={15} aria-hidden="true" />
+        </button>
       </div>
     </header>
   );

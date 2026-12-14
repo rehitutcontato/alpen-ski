@@ -738,6 +738,7 @@ export class AlpenEngine {
       this.ensureEnvMap();
     }
     this.physics.reset(this.world);
+    this.rig.setCameraMode(this.rig.getCameraMode());
     this.multiplayer = new MultiplayerManager(this.scene, this.world, this.runConfig);
     this.setupMissionState();
     this.paused = false;

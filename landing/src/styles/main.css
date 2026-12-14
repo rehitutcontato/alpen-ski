@@ -158,6 +158,33 @@
   flex-shrink: 0;
 }
 
+.site-menu-btn {
+  display: none;
+  width: 40px;
+  height: 40px;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-cta);
+  border: 1px solid #303030;
+  background-color: var(--bg-surface);
+  color: var(--ink);
+  transition: background-color 180ms var(--ease-out-expo), border-color 180ms var(--ease-out-expo);
+}
+
+.site-menu-btn:hover {
+  background-color: #222222;
+  border-color: #4a4a4a;
+}
+
+.site-menu-btn:focus-visible {
+  outline: 2px solid var(--accent-ice);
+  outline-offset: 2px;
+}
+
+.mobile-nav-panel {
+  display: none;
+}
+
 /* ==========================================================================
    Unicorn Signature Buttons (Warm-Ice Pearlescent CTA & Matte Dark Secondary)
    ========================================================================== */
@@ -504,6 +531,8 @@
 
 .segmented-group {
   display: inline-flex;
+  flex-wrap: wrap;
+  max-width: 100%;
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-cta);
   background-color: #131313;
@@ -814,6 +843,48 @@ dialog#download-dialog::backdrop {
 @media (max-width: 780px) {
   .site-nav {
     display: none;
+  }
+
+  .site-menu-btn {
+    display: inline-flex;
+  }
+
+  .mobile-nav-panel {
+    display: flex;
+    flex-direction: column;
+    border-top: 1px solid var(--border);
+    border-bottom: 1px solid var(--border);
+    background-color: rgba(16, 16, 16, 0.98);
+    padding: 8px 20px 14px;
+  }
+
+  .mobile-nav-link {
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+    padding: 0 4px;
+    border: none;
+    border-bottom: 1px solid #1e1e1e;
+    background: transparent;
+    color: var(--ink-muted);
+    font-size: var(--text-body);
+    text-align: left;
+    text-decoration: none;
+    transition: color 160ms var(--ease-out-expo);
+  }
+
+  .mobile-nav-link:last-child {
+    border-bottom: none;
+  }
+
+  .mobile-nav-link:hover,
+  .mobile-nav-link:focus-visible {
+    color: var(--ink);
+  }
+
+  .mobile-nav-link--action {
+    color: var(--accent-ice);
+    font-weight: 500;
   }
 
   .chapter-section {

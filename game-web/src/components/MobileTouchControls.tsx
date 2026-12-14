@@ -1,22 +1,36 @@
-import React from 'react';
-import { Maximize2, RotateCw } from 'lucide-react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  ArrowDown,
+  ArrowUp,
+  ChevronLeft,
+  ChevronRight,
+  Maximize2,
+  RotateCcw,
+  RotateCw,
+  Zap,
+} from 'lucide-react';
 import { GrabType, InputState } from '../types/game';
 
-interface MobileTouchControlsProps {
-  visible: boolean;
-  airborne: boolean;
-  onInput: (partial: Partial<InputState>) => void;
-  onToggleCamera: () => void;
+interface PortraitRotateGuardProps {
+  active: boolean;
+  onDismissPortrait: () => void;
 }
 
-export const PortraitRotateGuard: React.FC = () => {
+export const PortraitRotateGuard: React.FC<PortraitRotateGuardProps> = ({
+  active,
+  onDismissPortrait,
+}) => {
+  if (!active) return null;
+
   const requestLandscape = async () => {
     try {
       const el = document.documentElement;
       if (el.requestFullscreen && !document.fullscreenElement) {
         await el.requestFullscreen();
       }
-      const orientation = screen.orientation as unknown as { lock?: (mode: string) => Promise<void> };
+      const orientation = screen.orientation as unknown as {
+        lock?: (mode: string) => Promise<void>;
+      };
       if (orientation?.lock) {
         await orientation.lock('landscape');
       }
@@ -26,100 +40,252 @@ export const PortraitRotateGuard: React.FC = () => {
   };
 
   return (
-    <div className="portrait-guard">
+    <div className="portrait-guard is-active" role="dialog" aria-label="Orientação recomendada">
       <div
         className="alpen-panel"
         style={{
           padding: 24,
           maxWidth: 340,
+          width: '100%',
           display: 'flex',
           flexDirection: 'column',
           alignItems: 'center',
+          textAlign: 'center',
           gap: 14,
         }}
       >
-        <RotateCw size={40} color="#38bdf8" />
-        <h2 style={{ margin: 0, fontSize: '1.2rem' }}>Gire para Modo Paisagem</h2>
-        <p style={{ margin: 0, fontSize: '0.86rem', color: 'var(--text-secondary)', lineHeight: 1.5 }}>
-          O cockpit do ALPEN foi calibrado para visão periférica horizontal ("deitado certinho"). Gire seu celular para continuar.
+        <RotateCw size={34} color="var(--accent-ice)" aria-hidden="true" />
+        <h2 className="display-title" style={{ fontSize: '1.3rem' }}>
+          Gire para modo paisagem
+        </h2>
+        <p style={{ margin: 0, fontSize: '0.86rem', color: 'var(--ink-muted)', lineHeight: 1.5 }}>
+          Os controles ergonômicos e o campo visual em primeira pessoa rendem melhor com o aparelho na horizontal.
         </p>
-        <button className="alpen-btn alpen-btn-primary" onClick={requestLandscape}>
-          <Maximize2 size={15} />
-          <span>Tela Cheia & Paisagem</span>
+        <button
+          type="button"
+          className="alpen-btn alpen-btn-primary"
+          style={{ width: '100%', minHeight: 44 }}
+          onClick={requestLandscape}
+        >
+          <Maximize2 size={15} aria-hidden="true" />
+          <span>Tela cheia e paisagem</span>
+        </button>
+        <button
+          type="button"
+          className="alpen-btn"
+          style={{ width: '100%', minHeight: 42 }}
+          onClick={onDismissPortrait}
+        >
+          Continuar em retrato
         </button>
       </div>
     </div>
   );
 };
 
-export const MobileTouchControls: React.FC<MobileTouchControlsProps> = React.memo(({
-  visible,
-  airborne,
-  onInput,
-  onToggleCamera,
+interface TouchHoldButtonProps {
+  className: string;
+  ariaLabel: string;
+  onPress: () => void;
+  onRelease: () => void;
+  children: React.ReactNode;
+}
+
+const TouchHoldButton: React.FC<TouchHoldButtonProps> = ({
+  className,
+  ariaLabel,
+  onPress,
+  onRelease,
+  children,
 }) => {
-  const [padSteer, setPadSteer] = React.useState(0);
-  const padPointerId = React.useRef<number | null>(null);
-  const padRef = React.useRef<HTMLDivElement | null>(null);
+  const [pressed, setPressed] = useState(false);
+  const pointerIdRef = useRef<number | null>(null);
+  const onReleaseRef = useRef(onRelease);
+  onReleaseRef.current = onRelease;
 
-  if (!visible) return null;
+  useEffect(() => {
+    return () => {
+      if (pointerIdRef.current !== null) {
+        pointerIdRef.current = null;
+        onReleaseRef.current();
+      }
+    };
+  }, []);
 
-  const setGrab = (g: GrabType) => onInput({ grab: g });
-
-  const updateSteerFromClientX = (clientX: number) => {
-    const el = padRef.current;
-    if (!el) return;
-    const rect = el.getBoundingClientRect();
-    const rel = (clientX - (rect.left + rect.width * 0.5)) / Math.max(1, rect.width * 0.42);
-    const val = Math.max(-1, Math.min(1, Number(rel.toFixed(2))));
-    setPadSteer(val);
-    onInput({ steer: val });
-  };
-
-  const releasePad = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (padPointerId.current === e.pointerId) {
-      padPointerId.current = null;
-      setPadSteer(0);
-      onInput({ steer: 0 });
+  const endPress = (e: React.PointerEvent<HTMLButtonElement>) => {
+    if (pointerIdRef.current !== e.pointerId) return;
+    pointerIdRef.current = null;
+    setPressed(false);
+    try {
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      }
+    } catch {
+      // ignore release failure
     }
+    onRelease();
   };
 
   return (
-    <div className="touch-layer">
-      {/* Left Thumb: Analog Carve Touch Pad + Push/Brake */}
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-        <div style={{ display: 'flex', gap: 6 }}>
-          <button
-            className="touch-btn touch-btn-action"
-            onPointerDown={() => onInput({ push: true })}
-            onPointerUp={() => onInput({ push: false })}
-            onPointerCancel={() => onInput({ push: false })}
-            onPointerLeave={() => onInput({ push: false })}
-          >
-            IMPULSO
-          </button>
-          <button
-            className="touch-btn touch-btn-action"
-            style={{ borderColor: 'rgba(239,68,68,0.5)' }}
-            onPointerDown={() => onInput({ brake: true })}
-            onPointerUp={() => onInput({ brake: false })}
-            onPointerCancel={() => onInput({ brake: false })}
-            onPointerLeave={() => onInput({ brake: false })}
-          >
-            FREIO
-          </button>
-        </div>
+    <button
+      type="button"
+      className={`touch-btn ${className} ${pressed ? 'is-pressed' : ''}`}
+      aria-label={ariaLabel}
+      onContextMenu={(e) => e.preventDefault()}
+      onPointerDown={(e) => {
+        e.preventDefault();
+        if (pointerIdRef.current !== null) return;
+        pointerIdRef.current = e.pointerId;
+        try {
+          e.currentTarget.setPointerCapture(e.pointerId);
+        } catch {
+          // ignore capture failure on synthetic pointers
+        }
+        setPressed(true);
+        try {
+          navigator.vibrate?.(6);
+        } catch {
+          // ignore
+        }
+        onPress();
+      }}
+      onPointerUp={endPress}
+      onPointerCancel={endPress}
+      onLostPointerCapture={endPress}
+    >
+      {children}
+    </button>
+  );
+};
 
+interface MobileTouchControlsProps {
+  visible: boolean;
+  airborne: boolean;
+  grinding: boolean;
+  onInput: (partial: Partial<InputState>) => void;
+}
+
+const GRAB_CYCLE: GrabType[] = ['indy', 'mute', 'method'];
+const GRAB_LABELS: Record<GrabType, string> = {
+  none: 'INDY',
+  indy: 'INDY',
+  mute: 'MUTE',
+  method: 'METH',
+};
+
+export const MobileTouchControls: React.FC<MobileTouchControlsProps> = React.memo(
+  ({ visible, airborne, grinding, onInput }) => {
+    const [padSteer, setPadSteer] = useState(0);
+    const [padActive, setPadActive] = useState(false);
+    const [grabIndex, setGrabIndex] = useState(0);
+
+    const padPointerId = useRef<number | null>(null);
+    const padRef = useRef<HTMLDivElement | null>(null);
+    const prevAirborneRef = useRef(airborne);
+    const onInputRef = useRef(onInput);
+    onInputRef.current = onInput;
+
+    const resetAllTouches = useCallback(() => {
+      padPointerId.current = null;
+      setPadActive(false);
+      setPadSteer(0);
+      onInputRef.current({
+        steer: 0,
+        push: false,
+        brake: false,
+        tuck: false,
+        jumpHeld: false,
+        spin: 0,
+        flip: 0,
+        grab: 'none',
+      });
+    }, []);
+
+    // Release stuck inputs on blur, tab hide, unmount, or visibility toggle
+    useEffect(() => {
+      if (!visible) {
+        resetAllTouches();
+        return;
+      }
+
+      const handleBlur = () => resetAllTouches();
+      const handleVisibility = () => {
+        if (document.hidden) resetAllTouches();
+      };
+
+      window.addEventListener('blur', handleBlur);
+      document.addEventListener('visibilitychange', handleVisibility);
+      return () => {
+        window.removeEventListener('blur', handleBlur);
+        document.removeEventListener('visibilitychange', handleVisibility);
+        resetAllTouches();
+      };
+    }, [visible, resetAllTouches]);
+
+    // Clear stale ground/air intents when transitioning between ground and air
+    useEffect(() => {
+      const wasAir = prevAirborneRef.current;
+      prevAirborneRef.current = airborne;
+      if (wasAir === airborne) return;
+
+      if (airborne) {
+        onInputRef.current({ push: false, brake: false, tuck: false });
+      } else {
+        onInputRef.current({ spin: 0, flip: 0, grab: 'none' });
+      }
+    }, [airborne]);
+
+    if (!visible) return null;
+
+    const updateSteerFromClientX = (clientX: number) => {
+      const el = padRef.current;
+      if (!el) return;
+      const rect = el.getBoundingClientRect();
+      const rel =
+        (clientX - (rect.left + rect.width * 0.5)) / Math.max(1, rect.width * 0.42);
+      const val = Math.max(-1, Math.min(1, Number(rel.toFixed(2))));
+      setPadSteer(val);
+      onInput({ steer: val });
+    };
+
+    const releasePad = (e: React.PointerEvent<HTMLDivElement>) => {
+      if (padPointerId.current !== e.pointerId) return;
+      padPointerId.current = null;
+      setPadActive(false);
+      setPadSteer(0);
+      try {
+        if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+          e.currentTarget.releasePointerCapture(e.pointerId);
+        }
+      } catch {
+        // ignore
+      }
+      onInput({ steer: 0 });
+    };
+
+    const currentGrab = GRAB_CYCLE[grabIndex % GRAB_CYCLE.length];
+    const slot1ModeClass = grinding ? 'is-grind' : airborne ? 'is-air' : '';
+
+    return (
+      <div className="touch-layer" aria-label="Controles táteis">
+        {/* LEFT THUMB: 100% Unobstructed Analog Carve Pad */}
         <div
           ref={padRef}
-          className="carve-pad"
+          className={`carve-pad ${padActive ? 'is-active' : ''}`}
+          role="slider"
           aria-label="Controle analógico de curva"
+          aria-valuemin={-100}
+          aria-valuemax={100}
+          aria-valuenow={Math.round(padSteer * 100)}
+          onContextMenu={(e) => e.preventDefault()}
           onPointerDown={(e) => {
+            e.preventDefault();
             padPointerId.current = e.pointerId;
+            setPadActive(true);
             try {
               e.currentTarget.setPointerCapture(e.pointerId);
             } catch {
-              // ignore capture error
+              // ignore
             }
             updateSteerFromClientX(e.clientX);
           }}
@@ -130,129 +296,141 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = React.mem
           }}
           onPointerUp={releasePad}
           onPointerCancel={releasePad}
+          onLostPointerCapture={releasePad}
         >
-          <span className="carve-pad-arrow">◀</span>
-          <span className="carve-pad-label">CARVE</span>
-          <span className="carve-pad-arrow">▶</span>
+          <div className="carve-pad__centerline" aria-hidden="true" />
+          {Math.abs(padSteer) > 0.02 && (
+            <div
+              className="carve-pad__fill"
+              aria-hidden="true"
+              style={
+                padSteer < 0
+                  ? { right: '50%', width: `${Math.abs(padSteer) * 50}%` }
+                  : { left: '50%', width: `${Math.abs(padSteer) * 50}%` }
+              }
+            />
+          )}
+          <span className="carve-pad__arrow" aria-hidden="true">
+            <ChevronLeft size={16} />
+          </span>
+          <span className="carve-pad__label">CARVE</span>
+          <span className="carve-pad__arrow" aria-hidden="true">
+            <ChevronRight size={16} />
+          </span>
           <div
-            className="carve-pad-thumb"
-            style={{ transform: `translateX(${padSteer * 44}px)` }}
+            className="carve-pad__thumb"
+            aria-hidden="true"
+            style={{
+              left: `${50 + padSteer * 32}%`,
+              transform: 'translateX(-50%)',
+            }}
           />
         </div>
-      </div>
 
-      {/* Right Thumb: Ollie/Jump, Tuck, Manobra, Spin Q/E, Flip F/B, Grabs 1/2/3, Cam */}
-      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 6 }}>
-        <div style={{ display: 'flex', gap: 6 }}>
-          <button
-            className="touch-btn touch-btn-mini"
-            onClick={onToggleCamera}
+        {/* RIGHT THUMB: Fixed 4-Slot Ergonomic Arc (Zero Layout Shift) */}
+        <div className="touch-right-arc">
+          {/* Slot 1: Primary Anchor (Ollie / Pop / Grab) */}
+          <TouchHoldButton
+            className={`touch-btn--slot1 ${slot1ModeClass}`}
+            ariaLabel={grinding ? 'Pop do rail' : airborne ? `Grab ${GRAB_LABELS[currentGrab]}` : 'Ollie'}
+            onPress={() => {
+              if (airborne && !grinding) {
+                onInput({ grab: currentGrab });
+              } else {
+                onInput({ jumpPressed: true, jumpHeld: true });
+              }
+            }}
+            onRelease={() => {
+              if (airborne && !grinding) {
+                onInput({ grab: 'none' });
+                setGrabIndex((i) => (i + 1) % GRAB_CYCLE.length);
+              } else {
+                onInput({ jumpHeld: false });
+              }
+            }}
           >
-            CAM
-          </button>
-          <button
-            className="touch-btn touch-btn-mini"
-            style={{ width: 66, borderColor: 'rgba(245,158,11,0.55)', color: '#fde68a' }}
-            onPointerDown={() => onInput({ spin: 1, grab: 'indy' })}
-            onPointerUp={() => onInput({ spin: 0, grab: 'none' })}
-            onPointerCancel={() => onInput({ spin: 0, grab: 'none' })}
-            onPointerLeave={() => onInput({ spin: 0, grab: 'none' })}
-          >
-            MANOBRA
-          </button>
-          {airborne && (
-            <>
-              <button
-                className="touch-btn touch-btn-mini"
-                style={{ borderColor: 'rgba(56,189,248,0.65)', color: '#bae6fd' }}
-                onPointerDown={() => onInput({ flip: 1 })}
-                onPointerUp={() => onInput({ flip: 0 })}
-                onPointerCancel={() => onInput({ flip: 0 })}
-              >
-                FLIP F
-              </button>
-              <button
-                className="touch-btn touch-btn-mini"
-                style={{ borderColor: 'rgba(56,189,248,0.65)', color: '#bae6fd' }}
-                onPointerDown={() => onInput({ flip: -1 })}
-                onPointerUp={() => onInput({ flip: 0 })}
-                onPointerCancel={() => onInput({ flip: 0 })}
-              >
-                FLIP B
-              </button>
-              <button
-                className="touch-btn touch-btn-mini"
-                style={{ borderColor: 'rgba(245,158,11,0.55)' }}
-                onPointerDown={() => setGrab('indy')}
-                onPointerUp={() => setGrab('none')}
-                onPointerCancel={() => setGrab('none')}
-              >
-                INDY
-              </button>
-              <button
-                className="touch-btn touch-btn-mini"
-                style={{ borderColor: 'rgba(245,158,11,0.55)' }}
-                onPointerDown={() => setGrab('mute')}
-                onPointerUp={() => setGrab('none')}
-                onPointerCancel={() => setGrab('none')}
-              >
-                MUTE
-              </button>
-              <button
-                className="touch-btn touch-btn-mini"
-                style={{ borderColor: 'rgba(245,158,11,0.55)' }}
-                onPointerDown={() => setGrab('method')}
-                onPointerUp={() => setGrab('none')}
-                onPointerCancel={() => setGrab('none')}
-              >
-                METH
-              </button>
-            </>
-          )}
-        </div>
+            {grinding ? (
+              <>
+                <ArrowUp size={17} aria-hidden="true" />
+                <span>POP</span>
+              </>
+            ) : airborne ? (
+              <>
+                <span>GRAB</span>
+                <span className="touch-btn__sub">{GRAB_LABELS[currentGrab]}</span>
+              </>
+            ) : (
+              <>
+                <ArrowUp size={18} aria-hidden="true" />
+                <span>OLLIE</span>
+              </>
+            )}
+          </TouchHoldButton>
 
-        <div style={{ display: 'flex', gap: 6 }}>
-          {airborne ? (
-            <>
-              <button
-                className="touch-btn touch-btn-action"
-                onPointerDown={() => onInput({ spin: 1 })}
-                onPointerUp={() => onInput({ spin: 0 })}
-                onPointerCancel={() => onInput({ spin: 0 })}
-              >
-                SPIN Q
-              </button>
-              <button
-                className="touch-btn touch-btn-action"
-                onPointerDown={() => onInput({ spin: -1 })}
-                onPointerUp={() => onInput({ spin: 0 })}
-                onPointerCancel={() => onInput({ spin: 0 })}
-              >
-                SPIN E
-              </button>
-            </>
-          ) : (
-            <button
-              className="touch-btn touch-btn-action"
-              onPointerDown={() => onInput({ tuck: true })}
-              onPointerUp={() => onInput({ tuck: false })}
-              onPointerCancel={() => onInput({ tuck: false })}
-              onPointerLeave={() => onInput({ tuck: false })}
-            >
-              TUCK
-            </button>
-          )}
-
-          <button
-            className="touch-btn touch-btn-ollie"
-            onPointerDown={() => onInput({ jumpPressed: true, jumpHeld: true })}
-            onPointerUp={() => onInput({ jumpHeld: false })}
-            onPointerCancel={() => onInput({ jumpHeld: false })}
+          {/* Slot 2: Inner Lower (Freio / Spin Left) */}
+          <TouchHoldButton
+            className={`touch-btn--slot2 ${!airborne ? 'is-brake' : ''}`}
+            ariaLabel={airborne ? 'Girar para esquerda' : 'Freio'}
+            onPress={() => onInput(airborne ? { spin: 1 } : { brake: true })}
+            onRelease={() => onInput(airborne ? { spin: 0 } : { brake: false })}
           >
-            OLLIE
-          </button>
+            {airborne ? (
+              <>
+                <RotateCcw size={15} aria-hidden="true" />
+                <span>SPIN</span>
+              </>
+            ) : (
+              <>
+                <ArrowDown size={15} aria-hidden="true" />
+                <span>FREIO</span>
+              </>
+            )}
+          </TouchHoldButton>
+
+          {/* Slot 3: Diagonal Upper-Inner (Impulso / Spin Right) */}
+          <TouchHoldButton
+            className={`touch-btn--slot3 ${!airborne ? 'is-push' : ''}`}
+            ariaLabel={airborne ? 'Girar para direita' : 'Impulso'}
+            onPress={() => onInput(airborne ? { spin: -1 } : { push: true })}
+            onRelease={() => onInput(airborne ? { spin: 0 } : { push: false })}
+          >
+            {airborne ? (
+              <>
+                <RotateCw size={15} aria-hidden="true" />
+                <span>SPIN</span>
+              </>
+            ) : (
+              <>
+                <Zap size={15} aria-hidden="true" />
+                <span>IMPULSO</span>
+              </>
+            )}
+          </TouchHoldButton>
+
+          {/* Slot 4: Outer Upper (Tuck / Press / Flip) */}
+          <TouchHoldButton
+            className="touch-btn--slot4"
+            ariaLabel={grinding ? 'Nosepress' : airborne ? 'Frontflip' : 'Tuck aerodinâmico'}
+            onPress={() =>
+              onInput(airborne && !grinding ? { flip: 1 } : { tuck: true })
+            }
+            onRelease={() =>
+              onInput(airborne && !grinding ? { flip: 0 } : { tuck: false })
+            }
+          >
+            {grinding ? (
+              <span>PRESS</span>
+            ) : airborne ? (
+              <>
+                <RotateCw size={15} aria-hidden="true" />
+                <span>FLIP</span>
+              </>
+            ) : (
+              <span>TUCK</span>
+            )}
+          </TouchHoldButton>
         </div>
       </div>
-    </div>
-  );
-});
+    );
+  }
+);

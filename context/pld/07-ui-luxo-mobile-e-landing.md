@@ -1,32 +1,35 @@
 # PLD 07 — UI de Luxo, Mobile Landscape e Landing Page Scroll-Driven
 
-## 1. Interface In-Game (`game-web/`) — Alumínio Escovado & Obsidiana
+## 1. Interface In-Game (`game-web/`) — Obsidian Matte & Glacial Ice
 
-- **HUD Minimalista:** Posicionado nas bordas periféricas para deixar o centro da pista 100% livre.
-  - Superior esquerdo: Modo atual, missão/cronômetro de slalom e pontuação/Honra acumulada.
-  - Superior direito: Badge de FPS, botão de Pausa (`P`), Áudio (`M`), Spotify Dock e Alternar Câmera (`C`).
-  - Inferior esquerdo/direito (ou barra de telemetria): Velocímetro `KM/H`, ângulo de borda `°`, força `G` e barra de *Near-Miss / Combo*.
-- **Armory & Menus:** Painéis *glass frost* com cantos chanfrados/precisos, bordas `1px solid rgba(212,219,230,0.16)`, indicadores *tabular-nums* em `JetBrains Mono` e feedback visual imediato de desbloqueio Win-Win.
-
----
-
-## 2. Experiência Mobile Landscape ("Deitado certin q nem FF")
-
-Para garantir jogabilidade confortável em smartphones:
-1. **Bloqueio e Convite de Orientação:** Quando `window.innerHeight > window.innerWidth` em dispositivos móveis/toque, um overlay elegante solicita girar o aparelho para **paisagem (landscape)** e oferece um botão **"Tela Cheia & Girar"** que invoca `requestFullscreen()` seguido de `screen.orientation.lock('landscape')` (com *fallback* seguro caso o navegador iOS/Safari não suporte lock programático).
-2. **Layout Responsivo Seguro:** Uso rigoroso de `100dvw` / `100dvh` e `env(safe-area-inset-left/right/bottom)` para respeitar *notches* e barras gestuais.
-3. **Controles Bilaterais de Polegar:**
-   - **Polegar Esquerdo:** Pad direcional horizontal suave (`Carve Esq / Dir`) + botões táteis dedicados de *Tuck* e *Freio (Hockey Stop)*.
-   - **Polegar Direito:** Botão principal **Ollie / Salto**, gatilhos rápidos **Spin L/R** e **Grabs (1/2/3)** visíveis de forma ergonômica em arco sem obstruir a visão central.
-   - Um toggle no desktop permite pré-visualizar e testar o HUD tátil diretamente no PC.
+- **Alinhamento Visual com a Landing:** Sistema visual baseado em **Obsidian Matte** (`#101010`), acento **Glacial Ice** (`#9cd6f5`), botões primários **Warm-Ice Pearlescent** (`.alpen-btn-primary`), grids arquiteturais (`.arch-frame`, `.arch-grid-*`) e tipografia **`Faculty Glyphic` + `Inter`** com `tabular-nums`.
+- **HUD Minimalista:** Posicionado nas bordas periféricas para deixar o centro da pista 100% livre, com faixa única de alertas priorizados abaixo da barra superior.
+  - **Desktop:** Telemetria inferior dedicada com dial G-Force em SVG; canto superior direito com badge de FPS, Pausa, Áudio, `SpotifyDock` e câmera (`POV`).
+  - **Mobile / Touch:** Cluster compacto de telemetria no canto superior esquerdo (removendo a barra inferior em touch) e `SpotifyDock` oculto quando `showTouchControls` está ativo. `backdrop-filter` desligado sobre o canvas WebGL para evitar gargalos de *GPU readback*.
+- **Hub, Setores Visuais & Configurações (`ModeSelectHub`, `TopCommandBar`, `SettingsModal`, `ArmoryDrawer`):**
+  - Abertura padrão no **Free Mode**, com cartões visuais dos **5 setores iniciais jogáveis** (`resort`, `zigzag`, `park`, `glacier`, `ridge` via `MountainSectorId` / `startSector`), **4 atmosferas** e cartões de **Academy** / **Competition** exibindo **11 capturas 3D reais** (`./images/previews/*.jpg`).
+  - Cabeçalho responsivo sem ação destrutiva no topo (`<= 460px` oculta `.brand-lockup__word`, `< 720px` oculta `.nav-label`, `< 920px` oculta pill de loadout) e `SettingsModal` com 6 presets gráficos + especificações técnicas recolhidas em `<details>`. Persistência Win-Win mantida exclusivamente em `sessionStorage`.
 
 ---
 
-## 3. Landing Page $300k Scroll-Driven (`landing/`)
+## 2. Experiência Mobile Landscape & Ergonomia Bilateral
 
-Construída em Vite + React 19 + TypeScript + CSS moderno (`Space Grotesk` + `JetBrains Mono`) com foco em scrollytelling cinematográfico de descida de montanha:
+Para garantir jogabilidade confortável em smartphones sem obstruir o centro nem quebrar a memória muscular:
+1. **Orientação Retrato Não Bloqueante:** O Hub e todas as configurações funcionam livremente em retrato (`390×844` sem bloqueio). Durante a descida ativa (`activeRun`) em retrato, `PortraitRotateGuard` convida a girar para paisagem com botões **"Tela Cheia & Girar"** (`requestFullscreen()` + `screen.orientation.lock('landscape')` com *fallback*) e **"Continuar em retrato"**.
+2. **Layout Responsivo Seguro & Lei de Fitts:** Uso rigoroso de `100dvw` / `100dvh`, `env(safe-area-inset-*)`, alvos mínimos `>= 44×44px` e espaçamento mínimo `>= 10px` entre botões do arco direito.
+3. **Controles Bilaterais de Polegar (`MobileTouchControls`):**
+   - **Polegar Esquerdo (`.carve-pad`):** Pad analógico horizontal contínuo e totalmente livre de botões empilhados acima dele.
+   - **Polegar Direito (Arco Contextual de 4 Slots Fixos):** Mantém exatamente os mesmos 4 slots entre Chão / Grind / Ar (sem explosão de botões no ar), com superfícies opacas de alto contraste (`rgba(16, 22, 27, 0.9)`): **Slot 1** (`OLLIE` / `POP` / `GRAB` ciclando Indy, Mute, Method), **Slot 2** (`FREIO` / `SPIN`), **Slot 3** (`IMPULSO` / `SPIN`) e **Slot 4** (`TUCK` / `PRESS` / `FLIP`).
+   - Botões `TouchHoldButton` utilizam `setPointerCapture` / `onLostPointerCapture` (sem soltura por `onPointerLeave`) com reset global em `window.blur`, `visibilitychange` e transição aérea. Botão duplicado `CAM` removido dos controles táteis.
 
-### 3.1 Experiência Scroll-Driven Nativa + Fallback
+---
+
+## 3. Landing Page Obsidian Scroll-Driven (`landing/`)
+
+Construída em Vite + React 19 + TypeScript + CSS moderno (**`Faculty Glyphic` + `Inter`**, Obsidian Matte `#101010` + Glacial Ice `#9cd6f5`) com foco em scrollytelling cinematográfico de descida de montanha e responsividade mobile:
+
+### 3.1 Experiência Scroll-Driven Nativa, Navbar Mobile & Fallback
+- **Navbar Responsiva com Drawer Mobile:** Em viewports `<= 780px`, exibe botão toggle `40×40px` com drawer dedicado, fechamento via tecla `Escape`, acesso às âncoras e botão de download Windows; grupos segmentados utilizam `flex-wrap`.
 - **CSS Scroll-Driven Animations:** Regra principal protegida por `@supports ((animation-timeline: scroll()) and (animation-range: 0% 100%))`, usando `view-timeline` e `timeline-scope` para conduzir escala, opacidade e transições entre as três fotografias full-bleed:
   1. `./images/hero-pov-descent.png` (Cume / POV inicial);
   2. `./images/scroll-resort-golden.png` (Entardecer no resort alpino);

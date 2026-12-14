@@ -20,6 +20,7 @@ import {
   AudioSettings,
   GraphicsSettings,
   InputState,
+  MountainSectorId,
   RunConfig,
   SessionState,
   TelemetrySnapshot,
@@ -72,16 +73,20 @@ const INITIAL_TELEMETRY: TelemetrySnapshot = {
 
 export const App: React.FC = () => {
   const [session, setSession] = useState<SessionState>(() => loadSession());
-  const [tutorialOpen, setTutorialOpen] = useState<boolean>(() => !loadSession().tutorialSeen);
+  const [tutorialOpen, setTutorialOpen] = useState(false);
   const [armoryOpen, setArmoryOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [spotifyOpen, setSpotifyOpen] = useState(false);
 
   const [activeRun, setActiveRun] = useState<RunConfig | null>(null);
   const [paused, setPaused] = useState(false);
+  const [portraitDismissed, setPortraitDismissed] = useState(false);
   const [telemetry, setTelemetry] = useState<TelemetrySnapshot>(INITIAL_TELEMETRY);
   const [newlyUnlocked, setNewlyUnlocked] = useState<string[]>([]);
-  const [isTouchDevice, setIsTouchDevice] = useState(false);
+  const [isTouchDevice, setIsTouchDevice] = useState(() => {
+    if (typeof window === 'undefined') return false;
+    return window.matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 0;
+  });
 
   const stageRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<AlpenEngine | null>(null);
@@ -90,19 +95,29 @@ export const App: React.FC = () => {
   sessionRef.current = session;
 
   useEffect(() => {
-    const checkTouch = () =>
-      window.matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 0;
-    setIsTouchDevice(checkTouch());
+    const mq = window.matchMedia('(pointer: coarse)');
+    const checkTouch = () => {
+      setIsTouchDevice(mq.matches || navigator.maxTouchPoints > 0);
+    };
+    checkTouch();
+    mq.addEventListener('change', checkTouch);
+    return () => mq.removeEventListener('change', checkTouch);
   }, []);
 
-  // Cleanup audio engine on unmount
   useEffect(() => {
     return () => {
       audioEngineRef.current?.dispose();
     };
   }, []);
 
-  // Close open Hub modals/drawers on Escape
+  const updateAndSave = useCallback((updater: (prev: SessionState) => SessionState) => {
+    setSession((prev) => {
+      const next = updater(prev);
+      saveSession(next);
+      return next;
+    });
+  }, []);
+
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
@@ -125,21 +140,13 @@ export const App: React.FC = () => {
     };
     window.addEventListener('keydown', onKeyDown, true);
     return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [settingsOpen, armoryOpen, tutorialOpen, spotifyOpen]);
+  }, [settingsOpen, armoryOpen, tutorialOpen, spotifyOpen, updateAndSave]);
 
   const ensureAudio = useCallback(() => {
     if (!audioEngineRef.current) {
       audioEngineRef.current = new AudioEngine();
     }
     return audioEngineRef.current;
-  }, []);
-
-  const updateAndSave = useCallback((updater: (prev: SessionState) => SessionState) => {
-    setSession((prev) => {
-      const next = updater(prev);
-      saveSession(next);
-      return next;
-    });
   }, []);
 
   const handleCloseTutorial = () => {
@@ -172,9 +179,9 @@ export const App: React.FC = () => {
     engineRef.current = null;
     setActiveRun(null);
     setPaused(false);
+    setPortraitDismissed(false);
     const fresh = clearSession();
     setSession(fresh);
-    setTutorialOpen(true);
     setSettingsOpen(false);
     setArmoryOpen(false);
   };
@@ -200,6 +207,7 @@ export const App: React.FC = () => {
     void audio.unlockAndStart(sessionRef.current.audio);
     setNewlyUnlocked([]);
     setPaused(false);
+    setPortraitDismissed(false);
     setTelemetry(INITIAL_TELEMETRY);
     setActiveRun(cfg);
   };
@@ -292,6 +300,7 @@ export const App: React.FC = () => {
     engineRef.current = null;
     setActiveRun(null);
     setPaused(false);
+    setPortraitDismissed(false);
   }, []);
 
   const handleTouchInput = useCallback((partial: Partial<InputState>) => {
@@ -308,11 +317,15 @@ export const App: React.FC = () => {
     setSettingsOpen(true);
   }, []);
 
-  const showTouchControls = Boolean(activeRun) && (isTouchDevice || session.graphics.previewTouchUI);
+  const showTouchControls =
+    Boolean(activeRun) && (isTouchDevice || session.graphics.previewTouchUI);
 
   return (
     <div className="app-shell" data-graphics={session.graphics.preset}>
-      <PortraitRotateGuard />
+      <PortraitRotateGuard
+        active={Boolean(activeRun) && !portraitDismissed}
+        onDismissPortrait={() => setPortraitDismissed(true)}
+      />
 
       {!activeRun && (
         <>
@@ -325,7 +338,6 @@ export const App: React.FC = () => {
             onOpenSettings={() => setSettingsOpen(true)}
             onToggleSpotify={() => setSpotifyOpen((v) => !v)}
             onToggleMute={handleToggleMute}
-            onResetSession={handleResetSession}
           />
           <ModeSelectHub
             session={session}
@@ -338,6 +350,9 @@ export const App: React.FC = () => {
                 preferredTime: time,
                 preferredWeather: weather,
               }))
+            }
+            onUpdateSector={(sector: MountainSectorId) =>
+              updateAndSave((prev) => ({ ...prev, preferredSector: sector }))
             }
             onStartRun={handleStartRun}
             onOpenArmory={() => setArmoryOpen(true)}
@@ -367,8 +382,8 @@ export const App: React.FC = () => {
           <MobileTouchControls
             visible={showTouchControls && !paused && !telemetry.crashed && !telemetry.runFinished}
             airborne={telemetry.airborne}
+            grinding={telemetry.grinding}
             onInput={handleTouchInput}
-            onToggleCamera={handleToggleCamera}
           />
         </>
       )}
@@ -393,7 +408,10 @@ export const App: React.FC = () => {
         onResetSession={handleResetSession}
       />
 
-      <SpotifyDock open={spotifyOpen} onClose={() => setSpotifyOpen(false)} />
+      <SpotifyDock
+        open={spotifyOpen && !showTouchControls}
+        onClose={() => setSpotifyOpen(false)}
+      />
     </div>
   );
 };

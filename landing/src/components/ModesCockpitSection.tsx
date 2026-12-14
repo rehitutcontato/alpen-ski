@@ -120,9 +120,9 @@ export function ModesCockpitSection({
                   Controles bilaterais no celular ou executável Windows
                 </h3>
                 <p className="cell-copy">
-                  Interface dedicada para celular deitado com polegar esquerdo no
-                  carve analógico e direito no salto e hockey stop, ou pacote
-                  portátil x64 para Windows.
+                  Interface dedicada para celular em paisagem com pad analógico de
+                  carve livre no polegar esquerdo, arco ergonômico no direito e
+                  telemetria compacta no topo, ou pacote portátil x64 para Windows.
                 </p>
 
                 <div className="mt-5 border border-[var(--border-strong)] bg-[#141414] p-2">
@@ -136,24 +136,34 @@ export function ModesCockpitSection({
                       className="pointer-events-none absolute inset-0"
                       style={{
                         background:
-                          'linear-gradient(180deg, rgba(16,16,16,0.2) 0%, rgba(16,16,16,0.72) 100%)',
+                          'linear-gradient(180deg, rgba(16,16,16,0.22) 0%, rgba(16,16,16,0.74) 100%)',
                       }}
                     />
-                    <div className="absolute top-3 right-4 left-4 flex items-center justify-between text-[var(--text-sm)]">
-                      <span className="tabular-nums bg-[#101010]/85 px-2.5 py-1 text-[var(--ink)]">
-                        126 km/h
+                    <div className="absolute top-2.5 right-3 left-3 flex items-center justify-between text-[0.75rem]">
+                      <span className="tabular-nums border border-[#2f363c] bg-[#101010]/88 px-2.5 py-1 text-[var(--ink)]">
+                        126 km/h · +480 HP
                       </span>
-                      <span className="tabular-nums bg-[#101010]/85 px-2.5 py-1 text-[var(--accent-ice)]">
-                        4.280 honra
+                      <span className="border border-[#2f363c] bg-[#101010]/88 px-2 py-1 text-[var(--accent-ice)]">
+                        Pausa
                       </span>
                     </div>
-                    <div className="absolute right-4 bottom-3 left-4 flex items-end justify-between text-[var(--text-sm)]">
-                      <span className="flex h-11 w-11 items-center justify-center rounded-full border border-[#5a7382] bg-[#101010]/70 text-[var(--ink)]">
-                        Carve
+                    <div className="absolute right-3 bottom-2.5 left-3 flex items-end justify-between text-[0.7rem]">
+                      <span className="flex h-9 w-28 items-center justify-between rounded-[9px] border border-[#5a7382] bg-[#101010]/85 px-2.5 font-medium text-[var(--ink)]">
+                        <span>‹</span>
+                        <span className="text-[var(--ink-muted)]">Carve</span>
+                        <span>›</span>
                       </span>
-                      <span className="flex h-11 w-11 items-center justify-center rounded-full border border-[#5a7382] bg-[#101010]/70 text-[var(--ink)]">
-                        Salto
-                      </span>
+                      <div className="relative h-14 w-28">
+                        <span className="absolute right-0 bottom-0 flex h-9 w-9 items-center justify-center rounded-[9px] border border-[var(--accent-ice)] bg-[#101010]/85 font-semibold text-[var(--ink)]">
+                          Ollie
+                        </span>
+                        <span className="absolute right-11 bottom-0.5 flex h-8 w-11 items-center justify-center rounded-[8px] border border-[#3a3a3a] bg-[#101010]/85 text-[var(--ink-muted)]">
+                          Freio
+                        </span>
+                        <span className="absolute right-11 bottom-10 flex h-7 w-12 items-center justify-center rounded-[8px] border border-[#5a7382] bg-[#101010]/85 text-[var(--ink)]">
+                          Impulso
+                        </span>
+                      </div>
                     </div>
                   </div>
                 </div>

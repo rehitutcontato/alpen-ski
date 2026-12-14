@@ -10,17 +10,20 @@ const HOUSE_PLAYLISTS = [
   {
     label: "Alpine House · 'You're In My System' Vibe",
     uri: 'spotify:playlist:37i9dQZF1DXa8NOEUWPn9W',
-    embedUrl: 'https://open.spotify.com/embed/playlist/37i9dQZF1DXa8NOEUWPn9W?utm_source=generator&theme=0',
+    embedUrl:
+      'https://open.spotify.com/embed/playlist/37i9dQZF1DXa8NOEUWPn9W?utm_source=generator&theme=0',
   },
   {
     label: 'Deep Glacier Electronic',
     uri: 'spotify:playlist:37i9dQZF1DX6J5NfMJS675',
-    embedUrl: 'https://open.spotify.com/embed/playlist/37i9dQZF1DX6J5NfMJS675?utm_source=generator&theme=0',
+    embedUrl:
+      'https://open.spotify.com/embed/playlist/37i9dQZF1DX6J5NfMJS675?utm_source=generator&theme=0',
   },
   {
     label: 'Night Carving Melodic Techno',
     uri: 'spotify:playlist:37i9dQZF1DXdLEN7aqioXM',
-    embedUrl: 'https://open.spotify.com/embed/playlist/37i9dQZF1DXdLEN7aqioXM?utm_source=generator&theme=0',
+    embedUrl:
+      'https://open.spotify.com/embed/playlist/37i9dQZF1DXdLEN7aqioXM?utm_source=generator&theme=0',
   },
 ];
 
@@ -72,7 +75,6 @@ export const SpotifyDock: React.FC<SpotifyDockProps> = ({ open, onClose }) => {
   useEffect(() => {
     if (!open) return;
 
-    // Load Spotify Embed iFrame API script gracefully
     if (!document.getElementById('spotify-iframe-api-script')) {
       const script = document.createElement('script');
       script.id = 'spotify-iframe-api-script';
@@ -110,7 +112,7 @@ export const SpotifyDock: React.FC<SpotifyDockProps> = ({ open, onClose }) => {
         }
       );
     } catch {
-      // Fallback iframe below handles rendering cleanly
+      // Fallback iframe handles rendering
     }
   }, [open, apiReady, selectedIdx]);
 
@@ -146,32 +148,40 @@ export const SpotifyDock: React.FC<SpotifyDockProps> = ({ open, onClose }) => {
         position: 'fixed',
         right: 'max(14px, env(safe-area-inset-right))',
         bottom: 'max(14px, env(safe-area-inset-bottom))',
-        width: minimized ? 260 : 'min(365px, calc(100vw - 28px))',
+        width: minimized ? 250 : 'min(350px, calc(100vw - 28px))',
         zIndex: 55,
         padding: 12,
         display: 'flex',
         flexDirection: 'column',
         gap: 10,
+        borderColor: 'var(--border-strong)',
       }}
     >
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <Disc3 size={16} color="#10b981" />
-          <span style={{ fontWeight: 700, fontSize: '0.84rem', letterSpacing: '0.04em' }}>
-            SPOTIFY HOUSE DECK
-          </span>
+          <Disc3 size={15} color="var(--accent-ice)" aria-hidden="true" />
+          <span style={{ fontWeight: 600, fontSize: '0.84rem' }}>Spotify House Deck</span>
         </div>
         <div style={{ display: 'flex', gap: 4 }}>
           <button
-            className="alpen-btn"
-            style={{ padding: '4px 7px' }}
+            type="button"
+            className="alpen-btn alpen-btn-icon"
+            style={{ minWidth: 30, minHeight: 30, padding: 0 }}
             onClick={() => setMinimized((m) => !m)}
             title={minimized ? 'Expandir' : 'Minimizar'}
+            aria-label={minimized ? 'Expandir Spotify' : 'Minimizar Spotify'}
           >
-            <Minimize2 size={13} />
+            <Minimize2 size={13} aria-hidden="true" />
           </button>
-          <button className="alpen-btn" style={{ padding: '4px 7px' }} onClick={onClose} title="Fechar">
-            <X size={13} />
+          <button
+            type="button"
+            className="alpen-btn alpen-btn-icon"
+            style={{ minWidth: 30, minHeight: 30, padding: 0 }}
+            onClick={onClose}
+            title="Fechar"
+            aria-label="Fechar Spotify"
+          >
+            <X size={13} aria-hidden="true" />
           </button>
         </div>
       </div>
@@ -182,11 +192,12 @@ export const SpotifyDock: React.FC<SpotifyDockProps> = ({ open, onClose }) => {
             {HOUSE_PLAYLISTS.map((pl, idx) => (
               <button
                 key={pl.uri}
+                type="button"
                 className={`alpen-btn ${selectedIdx === idx ? 'alpen-btn-primary' : ''}`}
-                style={{ justifyContent: 'flex-start', padding: '6px 10px', fontSize: '0.74rem' }}
+                style={{ justifyContent: 'flex-start', minHeight: 34, padding: '6px 10px', fontSize: '0.78rem' }}
                 onClick={() => selectPlaylist(idx)}
               >
-                <Play size={11} />
+                <Play size={11} aria-hidden="true" />
                 <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                   {pl.label}
                 </span>
@@ -197,22 +208,27 @@ export const SpotifyDock: React.FC<SpotifyDockProps> = ({ open, onClose }) => {
           <form onSubmit={handleLoadCustom} style={{ display: 'flex', gap: 6 }}>
             <input
               className="alpen-input"
-              style={{ fontSize: '0.74rem', padding: '6px 9px' }}
-              placeholder="Cole link/URI Spotify (playlist ou faixa)..."
+              style={{ minHeight: 34, fontSize: '0.78rem', padding: '5px 9px' }}
+              placeholder="Cole link ou URI Spotify..."
               value={customUrl}
               onChange={(e) => setCustomUrl(e.target.value)}
             />
-            <button type="submit" className="alpen-btn" style={{ padding: '6px 10px', fontSize: '0.74rem' }}>
-              <Music size={13} />
+            <button
+              type="submit"
+              className="alpen-btn alpen-btn-icon"
+              style={{ minHeight: 34, minWidth: 36 }}
+              aria-label="Carregar faixa ou playlist"
+            >
+              <Music size={13} aria-hidden="true" />
             </button>
           </form>
 
           <div
             style={{
-              borderRadius: 10,
+              borderRadius: 3,
               overflow: 'hidden',
-              background: '#05070b',
-              border: '1px solid var(--border-hairline)',
+              background: '#0a0a0a',
+              border: '1px solid var(--border)',
               minHeight: 152,
             }}
           >
@@ -231,20 +247,31 @@ export const SpotifyDock: React.FC<SpotifyDockProps> = ({ open, onClose }) => {
             )}
           </div>
 
-          <div className="mono" style={{ fontSize: '0.66rem', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
-            <span>
-              {pkceConfigured
-                ? 'OAuth PKCE habilitado'
-                : 'Embed IFrame ativo (PKCE opcional via VITE_SPOTIFY_CLIENT_ID)'}
-            </span>
+          <div
+            style={{
+              fontSize: '0.72rem',
+              color: 'var(--ink-dim)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 6,
+            }}
+          >
+            <span>{pkceConfigured ? 'OAuth PKCE habilitado' : 'Embed IFrame ativo'}</span>
             <a
               href="https://open.spotify.com"
               target="_blank"
               rel="noreferrer"
-              style={{ color: '#38bdf8', display: 'inline-flex', alignItems: 'center', gap: 3, textDecoration: 'none' }}
+              style={{
+                color: 'var(--accent-ice)',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 3,
+                textDecoration: 'none',
+              }}
             >
-              <span>App</span>
-              <ExternalLink size={10} />
+              <span>Abrir app</span>
+              <ExternalLink size={10} aria-hidden="true" />
             </a>
           </div>
         </>

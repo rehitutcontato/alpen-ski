@@ -7,7 +7,7 @@ import {
   TimeOfDay,
   WeatherType,
 } from '../types/game';
-import { GRAPHICS_PRESETS } from '../data/catalog';
+import { getSectorStartDist, GRAPHICS_PRESETS } from '../data/catalog';
 import { AlpenTextureSuite, createAlpenTextureSuite } from './AlpenVfxAndPost';
 import { getPinePartsForLod, PineLodLevel, sharedModelLoader } from './ModelLoader';
 
@@ -467,6 +467,7 @@ export class ProceduralWorld {
   private propsRoot = new THREE.Group();
   private chunksRoot = new THREE.Group();
 
+  private startAbsZ = 0;
   private originZ = 0;
   private originY = 0;
 
@@ -824,6 +825,11 @@ export class ProceduralWorld {
     this.sunLight.shadow.camera.bottom = -d;
 
     this.scene.add(this.hemiLight, this.ambientLight, this.sunLight, this.sunLight.target);
+
+    const startDist = config.mode === 'free' ? getSectorStartDist(config.startSector) : 0;
+    this.startAbsZ = -startDist;
+    this.originZ = -startDist;
+    this.originY = this.getRawHeight(0, this.originZ);
 
     this.initStaticBatches();
     this.applyAtmosphere(config.timeOfDay, config.weather);
@@ -1254,6 +1260,10 @@ export class ProceduralWorld {
 
   getSunDirection(): THREE.Vector3 {
     return this.sunDir;
+  }
+
+  getStartAbsZ(): number {
+    return this.startAbsZ;
   }
 
   getOriginZ(): number {
@@ -2313,7 +2323,7 @@ export class ProceduralWorld {
     holder.add(fallback);
 
     const wy = this.getRawHeight(x, absZ);
-    holder.position.set(x, wy, absZ);
+    holder.position.set(x, wy - this.originY, absZ - this.originZ);
     holder.userData = { absZ, rawY: wy };
     this.propsRoot.add(holder);
     this.dynamicMarkers.push(holder);
@@ -2375,7 +2385,7 @@ export class ProceduralWorld {
     this.extraDisposables.push(geo, mat);
     const plane = new THREE.Mesh(geo, mat);
     plane.rotation.x = -Math.PI / 2;
-    plane.position.set(zone.x, wy, zone.absZ);
+    plane.position.set(zone.x, wy - this.originY, zone.absZ - this.originZ);
     plane.userData = { absZ: zone.absZ, rawY: wy };
     this.propsRoot.add(plane);
     this.dynamicMarkers.push(plane);
@@ -2400,7 +2410,7 @@ export class ProceduralWorld {
     const top = new THREE.Mesh(topGeo, banner);
     top.position.set(0, 6.9, 0);
     arch.add(pL, pR, top);
-    arch.position.set(cx, wy, absZ);
+    arch.position.set(cx, wy - this.originY, absZ - this.originZ);
     arch.userData = { absZ, rawY: wy };
     this.propsRoot.add(arch);
     this.dynamicMarkers.push(arch);
@@ -2639,7 +2649,7 @@ export class ProceduralWorld {
       this.applyBearGallop(fb);
       holder.add(fb);
       const wy = this.getRawHeight(cx, absZ);
-      holder.position.set(cx, wy, absZ);
+      holder.position.set(cx, wy - this.originY, absZ - this.originZ);
       holder.userData = { absZ, rawY: wy };
       holder.visible = false;
       this.propsRoot.add(holder);
@@ -3214,7 +3224,7 @@ export class ProceduralWorld {
       const gap = 0.16 + (i % 3) * 0.05;
       if (i < 4) {
         const side = i % 2 === 0 ? -1 : 1;
-        const absZ = -(24 + i * 14);
+        const absZ = this.originZ - (34 + i * 28);
         const ex = this.getPisteCenterX(absZ) + side * (16.5 + (i % 2) * 3.5);
         const ey = this.getRawHeight(ex, absZ) + 1.6 + (i % 2) * 0.55;
         this.eyePairs.push({

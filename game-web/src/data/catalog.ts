@@ -4,6 +4,8 @@ import {
   GraphicsPreset,
   LeaderboardEntry,
   MissionDef,
+  MountainSectorId,
+  TimeOfDay,
 } from '../types/game';
 
 export const EQUIPMENT_CATALOG: EquipmentItem[] = [
@@ -678,3 +680,112 @@ export function getEquipmentById(id: string): EquipmentItem {
 export function getApparelById(id: string): ApparelItem {
   return APPAREL_CATALOG.find((a) => a.id === id) ?? APPAREL_CATALOG[0];
 }
+
+export interface MountainSectorDef {
+  id: MountainSectorId;
+  title: string;
+  subtitle: string;
+  altitudeLabel: string;
+  startDist: number;
+  preview: string;
+  summary: string;
+  hazard: string;
+}
+
+export const MOUNTAIN_SECTORS: MountainSectorDef[] = [
+  {
+    id: 'resort',
+    title: 'Resort Piste',
+    subtitle: 'Vila Alpina · 3.842m',
+    altitudeLabel: '3.842m',
+    startDist: 0,
+    preview: './images/previews/map-resort.jpg',
+    summary: 'Curvas amplas preparadas, chalés iluminados, teleférico e funbox de aquecimento.',
+    hazard: 'Pista rápida · Subida panorâmica',
+  },
+  {
+    id: 'zigzag',
+    title: 'Zigzag Forest',
+    subtitle: 'Curvas S Técnicas · 3.420m',
+    altitudeLabel: '3.420m',
+    startDist: 470,
+    preview: './images/previews/map-zigzag.jpg',
+    summary: 'Zigue-zague fechado entre pinheiros densos com curvas banked e redes de proteção.',
+    hazard: 'Curvas fechadas · Rollers na floresta',
+  },
+  {
+    id: 'park',
+    title: 'Freestyle Park',
+    subtitle: 'Rails & Big Air · 3.080m',
+    altitudeLabel: '3.080m',
+    startDist: 960,
+    preview: './images/previews/map-park.jpg',
+    summary: 'Corredor de halfpipe com kickers, down-rails, funboxes e rainbow rail para combos até 8x.',
+    hazard: 'Jibs & Saltos · Flips e Grinds',
+  },
+  {
+    id: 'glacier',
+    title: 'Glacier Crevasse',
+    subtitle: 'Vala Enorme · 2.740m',
+    altitudeLabel: '2.740m',
+    startDist: 1450,
+    preview: './images/previews/map-glacier.jpg',
+    summary: 'Reta de alta velocidade descendo direto para a fenda glacial aberta (+400 honra ao cruzar).',
+    hazard: 'Vala >58 km/h ou Ollie',
+  },
+  {
+    id: 'ridge',
+    title: 'Bear Ridge',
+    subtitle: 'Backcountry Couloir · 2.410m',
+    altitudeLabel: '2.410m',
+    startDist: 1830,
+    preview: './images/previews/map-ridge.jpg',
+    summary: 'Neve funda fora de pista, troncos caídos para grind e ursos alpinos patrulhando o vale.',
+    hazard: 'Ursos (+500 honra) · Powder fundo',
+  },
+];
+
+export function getSectorStartDist(sector?: MountainSectorId): number {
+  if (!sector) return 0;
+  return MOUNTAIN_SECTORS.find((s) => s.id === sector)?.startDist ?? 0;
+}
+
+export interface AtmosphereCardDef {
+  id: TimeOfDay;
+  label: string;
+  desc: string;
+  timeLabel: string;
+  preview: string;
+}
+
+export const ATMOSPHERE_CARDS: AtmosphereCardDef[] = [
+  {
+    id: 'dia',
+    label: 'Dia Alpino',
+    desc: 'Sol nítido de altitude',
+    timeLabel: '11:40',
+    preview: './images/previews/atmo-dia.jpg',
+  },
+  {
+    id: 'entardecer',
+    label: 'Entardecer',
+    desc: 'Hora dourada cênica',
+    timeLabel: '17:52',
+    preview: './images/previews/atmo-entardecer.jpg',
+  },
+  {
+    id: 'noite-iluminada',
+    label: 'Noite Iluminada',
+    desc: 'Refletores de pista',
+    timeLabel: '21:15',
+    preview: './images/previews/atmo-noite-iluminada.jpg',
+  },
+  {
+    id: 'noite-tenebrosa',
+    label: 'Noite Tenebrosa',
+    desc: 'Lanterna de capacete',
+    timeLabel: '01:30',
+    preview: './images/previews/atmo-noite-tenebrosa.jpg',
+  },
+];
+

@@ -71,8 +71,11 @@ export class PhysicsEngine {
     this.equipment = equipment;
     this.apparel = apparel;
     this.runConfig = runConfig;
-    const startX = world.getPisteCenterX(0);
+    const startAbsZ = world.getOriginZ();
+    const startX = world.getPisteCenterX(startAbsZ);
     const startY = world.getLocalHeight(startX, 0);
+    const lookAheadX = world.getPisteCenterX(startAbsZ - 14);
+    const startYaw = THREE.MathUtils.clamp(Math.atan2(-(lookAheadX - startX), 14), -0.65, 0.65);
     const startNormal = world.getSlopeNormal(startX, 0, new THREE.Vector3());
     const startSlopeDeg = THREE.MathUtils.radToDeg(
       Math.acos(THREE.MathUtils.clamp(startNormal.y, 0.2, 1))
@@ -80,8 +83,8 @@ export class PhysicsEngine {
 
     this.state = {
       pos: new THREE.Vector3(startX, startY, 0),
-      vel: new THREE.Vector3(0, 0, -5.5),
-      headingYaw: 0,
+      vel: new THREE.Vector3(-Math.sin(startYaw) * 5.5, 0, -Math.cos(startYaw) * 5.5),
+      headingYaw: startYaw,
       leanAngle: 0,
       gForce: 1.0,
       slopeDeg: startSlopeDeg,
@@ -121,15 +124,18 @@ export class PhysicsEngine {
   }
 
   reset(world: ProceduralWorld): void {
-    const startX = world.getPisteCenterX(-world.getOriginZ());
+    const startAbsZ = world.getOriginZ();
+    const startX = world.getPisteCenterX(startAbsZ);
     const startY = world.getLocalHeight(startX, 0);
+    const lookAheadX = world.getPisteCenterX(startAbsZ - 14);
+    const startYaw = THREE.MathUtils.clamp(Math.atan2(-(lookAheadX - startX), 14), -0.65, 0.65);
     world.getSlopeNormal(startX, 0, this.state.slopeNormal);
     this.activeJib = null;
     this.grindCooldown = 0;
 
     this.state.pos.set(startX, startY, 0);
-    this.state.vel.set(0, 0, -5.5);
-    this.state.headingYaw = 0;
+    this.state.vel.set(-Math.sin(startYaw) * 5.5, 0, -Math.cos(startYaw) * 5.5);
+    this.state.headingYaw = startYaw;
     this.state.leanAngle = 0;
     this.state.gForce = 1.0;
     this.state.airborne = false;
@@ -148,6 +154,7 @@ export class PhysicsEngine {
     this.state.justLockedGrind = false;
     this.state.justExitedGrind = null;
     this.state.justLandedImpact = 0;
+    this.state.distanceM = 0;
     this.state.crashed = false;
     this.state.crashReason = null;
     this.state.trauma = 0;
@@ -335,7 +342,7 @@ export class PhysicsEngine {
       s.speedMs = Math.hypot(s.vel.x, s.vel.z);
       s.speedKmh = s.speedMs * 3.6;
       const curAbsZ = s.pos.z + world.getOriginZ();
-      s.distanceM = Math.max(s.distanceM, -curAbsZ);
+      s.distanceM = Math.max(s.distanceM, Math.max(0, world.getStartAbsZ() - curAbsZ));
       return;
     }
 
@@ -544,7 +551,7 @@ export class PhysicsEngine {
 
     s.speedMs = Math.hypot(s.vel.x, s.vel.z);
     s.speedKmh = s.speedMs * 3.6;
-    s.distanceM = Math.max(s.distanceM, -absZ);
+    s.distanceM = Math.max(s.distanceM, Math.max(0, world.getStartAbsZ() - absZ));
 
     // Check Crevasse ("Vala Enorme")
     if (!s.airborne && !s.grinding && s.surface === 'crevasse') {

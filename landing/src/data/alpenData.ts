@@ -223,9 +223,9 @@ export const ENGINE_GUARANTEES = [
       'Alternância orgânica entre Resort Piste, Floresta de Pinheiros, Freestyle Park, Glacier Crevasse e Backcountry Bear Ridge.',
   },
   {
-    title: 'Cinco perfis gráficos escaláveis',
+    title: 'Seis perfis gráficos escaláveis',
     description:
-      'Do perfil Ultra com sombras de 2.048 px ao modo Anti-Lag para rodar fluido em notebooks integrados e dispositivos móveis.',
+      'Do Ultra 4K com texturas 1K e MSAA 4x ao modo Baixo calibrado para Intel HD (i5 3ª geração) e celulares a 60 FPS.',
   },
 ] as const;
 

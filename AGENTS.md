@@ -25,7 +25,7 @@ Este arquivo orienta qualquer agente ou desenvolvedor que atue no monorepo **ALP
 2. **Assets Binários Reais:**
    - **Áudios (`game-web/public/audio/`):** `carve-fast.mp3`, `spray-brake.mp3`, `snow-glide-slow.mp3`, `slope-crowd.mp3`, `lift-ambience.mp3`.
    - **Modelos 3D (`game-web/public/models/`):** `ski-carve.glb`, `snowboard.glb`, `splitboard.glb`, `hoverboard.glb`, `ski-pole.glb`, `alpine-pine.glb`, `slalom-gate.glb`, `training-cone.glb`, `alpine-bear.glb`, `chairlift-tower.glb`.
-   - **Imagens (`landing/public/images/`):** `hero-pov-descent.png`, `scroll-resort-golden.png`, `scroll-night-headlamp.png`, `alpen-logo-mark.png` (com `alpen-logo-mark.png` e `hero-pov-descent.png` também em `game-web/public/images/`).
+   - **Imagens (`landing/public/images/`):** `hero-pov-descent.png`, `scroll-resort-golden.png`, `scroll-night-headlamp.png`, `alpen-logo-mark.png` (com `alpen-logo-mark.png` e `hero-pov-descent.png` em `game-web/public/images/`, mais 11 capturas 3D em `game-web/public/images/previews/*.jpg` para mapas, atmosferas e modos).
 3. **Acessibilidade de `<dialog>` na Landing:**
    - Usar `<dialog id="download-dialog" closedby="any">` via `showModal()`.
    - Proibido adicionar `role="dialog"`, `aria-modal="true"` ou travar `body` com `overflow: hidden`.
@@ -47,6 +47,7 @@ Este arquivo orienta qualquer agente ou desenvolvedor que atue no monorepo **ALP
 | **Landing Page** | `landing/` scroll-driven + `<dialog closedby="any">` + 4 imagens Nano Banana 3 compilada com 0 erros | **Concluído** |
 | **Simulador 3D** | `game-web/` 6 tiers (`ultra4k`..`potato`, GPU baking 1024px, Sky IBL, MSAA 4x, SSS, Soft Particles, `baixo` i5 3ª gen), pistas variadas (curvas, subidas, zigzags) + park jibs (rails/funboxes/troncos, grind, flips, combo 1x–8x, gamepad e Carve Touch Pad) | **Concluído** |
 | **Empacotamento & QA** | `dist/` unificado (`/` + `/play/` + `/downloads/`), build `tsc -b && vite build` 0 erros e QA Chromium Desktop (`Ultra 4K` + `Baixo`) + Mobile Landscape (`844×390`) aprovados com 0 erros HTTP/GLSL | **Concluído** |
+| **Revisão Mobile e UX** | Alinhamento Obsidian Matte (`#101010` + `#9cd6f5`, `Faculty Glyphic` + `Inter`) entre `landing/` e `game-web/`, Carve Pad livre + arco ergonômico de 4 slots sem sobreposições, 5 setores iniciais com 11 previews 3D reais (`startSector`), retrato não bloqueante e drawer mobile na landing validados via Playwright (`1440×900`, `390×844`, `844×390`, `667×375`, `1024×768`) em [auditoria-revisao-mobile-ux.md](context/auditoria-revisao-mobile-ux.md) | **Concluído** |
 
 ---
 

@@ -43,6 +43,7 @@ export interface EngineCallbacks {
   onTelemetry: (snap: TelemetrySnapshot) => void;
   onPauseToggle: () => void;
   onMuteToggle: () => void;
+  onContextLostChange?: (lost: boolean) => void;
   onRunComplete: (result: {
     honorEarned: number;
     score: number;
@@ -79,6 +80,9 @@ export interface AlpenDiagnostics {
   godRaysEnabled: boolean;
   comboMultiplier: number;
   grinding: boolean;
+  isIOS: boolean;
+  canvasWidth: number;
+  canvasHeight: number;
 }
 
 declare global {
@@ -145,6 +149,9 @@ export class AlpenEngine {
   private lastHudMs = 0;
   private paused = false;
   private disposed = false;
+  private contextLost = false;
+  private resizeObserver: ResizeObserver | null = null;
+  private orientationTimers: number[] = [];
 
   // FPS counter
   private fpsFrames = 0;
@@ -226,8 +233,7 @@ export class AlpenEngine {
     sharedModelLoader.preloadAll();
 
     this.scene = new THREE.Scene();
-    const w = Math.max(320, this.container.clientWidth);
-    const h = Math.max(240, this.container.clientHeight);
+    const { w, h } = this.getContainerDimensions();
     this.camera = new THREE.PerspectiveCamera(84, w / h, 0.14, 6500);
 
     this.renderer = new THREE.WebGLRenderer({
@@ -293,6 +299,8 @@ export class AlpenEngine {
 
     this.applyGraphics(params.graphics);
     this.container.appendChild(this.renderer.domElement);
+    this.renderer.domElement.addEventListener('webglcontextlost', this.onWebGLContextLost);
+    this.renderer.domElement.addEventListener('webglcontextrestored', this.onWebGLContextRestored);
 
     this.setupMissionState();
     this.audio.applySettings(params.audioSettings);
@@ -301,6 +309,12 @@ export class AlpenEngine {
     window.addEventListener('keydown', this.onKeyDown, true);
     window.addEventListener('keyup', this.onKeyUp, true);
     window.addEventListener('resize', this.onResize);
+    window.addEventListener('orientationchange', this.onOrientationChange);
+    window.visualViewport?.addEventListener('resize', this.onResize);
+    if (typeof ResizeObserver !== 'undefined') {
+      this.resizeObserver = new ResizeObserver(() => this.onResize());
+      this.resizeObserver.observe(this.container);
+    }
     window.__ALPEN_STEP_SIM__ = this.stepSimulationSeconds;
 
     this.lastFrameMs = performance.now();
@@ -379,7 +393,10 @@ export class AlpenEngine {
 
     this.disposeDepthTarget();
     try {
-      const depthTex = new THREE.DepthTexture(halfW, halfH, THREE.FloatType);
+      const depthType = this.hardwareProfile.isIOS
+        ? THREE.UnsignedIntType
+        : THREE.FloatType;
+      const depthTex = new THREE.DepthTexture(halfW, halfH, depthType);
       depthTex.minFilter = THREE.NearestFilter;
       depthTex.magFilter = THREE.NearestFilter;
       depthTex.generateMipmaps = false;
@@ -420,7 +437,8 @@ export class AlpenEngine {
     const maxSamples = isWebGL2
       ? Number((gl as WebGL2RenderingContext).getParameter((gl as WebGL2RenderingContext).MAX_SAMPLES) || 0)
       : 0;
-    const targetSamples = Math.min(cfg.postMsaaSamples, Math.max(0, maxSamples));
+    const iosMaxSamples = this.hardwareProfile.isIOS ? 2 : 4;
+    const targetSamples = Math.min(cfg.postMsaaSamples, iosMaxSamples, Math.max(0, maxSamples));
 
     if (this.composer && this.currentPostSamples === targetSamples) return;
     if (this.composer) {
@@ -576,6 +594,7 @@ export class AlpenEngine {
   }
 
   setTouchInput(partial: Partial<InputState>): void {
+    void this.audio.resumeIfNeeded();
     if (partial.jumpPressed) {
       this.jumpEdgeQueued = true;
     }
@@ -593,15 +612,38 @@ export class AlpenEngine {
     this.rig.setEquipmentAndApparel(equipment, apparel);
   }
 
+  private getContainerDimensions(): { w: number; h: number } {
+    const cw = this.container?.clientWidth || 0;
+    const ch = this.container?.clientHeight || 0;
+    const vv = typeof window !== 'undefined' ? window.visualViewport : null;
+    const w = Math.max(
+      280,
+      cw > 0 ? cw : Math.round(vv?.width ?? (typeof window !== 'undefined' ? window.innerWidth : 390))
+    );
+    const h = Math.max(
+      200,
+      ch > 0 ? ch : Math.round(vv?.height ?? (typeof window !== 'undefined' ? window.innerHeight : 640))
+    );
+    return { w, h };
+  }
+
   private applyResolutionAndComposerSize(): void {
     const cfg: GraphicsPresetConfig = GRAPHICS_PRESETS[this.graphicsPreset];
-    const w = Math.max(320, this.container.clientWidth);
-    const h = Math.max(240, this.container.clientHeight);
-    // 4K total pixel cap (~8.29 MP) so 3x-4x mobile panels reach crisp 4K without VRAM blowouts
-    const maxScaleFor4k = Math.sqrt((3840 * 2160) / Math.max(1, w * h));
+    const { w, h } = this.getContainerDimensions();
+    // Cap total pixels (~8.29 MP desktop/Android 4K, ~2.07 MP iPhone / ~3.68 MP iPad to avoid WebKit Jetsam OOM)
+    const maxPixels = this.hardwareProfile.isIOS
+      ? this.hardwareProfile.isIPad
+        ? 2560 * 1440
+        : 1920 * 1080
+      : 3840 * 2160;
+    const maxDprCap =
+      this.hardwareProfile.isIOS && this.useBloom
+        ? Math.min(cfg.dprCap, 2.0)
+        : cfg.dprCap;
+    const maxScaleForCap = Math.sqrt(maxPixels / Math.max(1, w * h));
     const cap = this.softGL
-      ? Math.min(1, cfg.dprCap)
-      : Math.min(cfg.dprCap, Math.max(1.0, maxScaleFor4k));
+      ? Math.min(1, maxDprCap)
+      : Math.min(maxDprCap, Math.max(1.0, maxScaleForCap));
     const baseDpr = Math.min(window.devicePixelRatio || 1, cap);
     const scale = this.dynamicResolutionEnabled && !this.softGL ? this.dynamicResScale : 1.0;
     this.effectiveDpr = Math.max(0.5, Number((baseDpr * scale).toFixed(3)));
@@ -678,8 +720,7 @@ export class AlpenEngine {
     }
     this.lastIblState = iblEnabled;
 
-    const w = Math.max(320, this.container.clientWidth);
-    const h = Math.max(240, this.container.clientHeight);
+    const { w, h } = this.getContainerDimensions();
     if (!this.softGL && cfg.enableBloom) {
       this.ensurePostProcessing(w, h);
       this.useBloom = Boolean(this.composer);
@@ -763,12 +804,40 @@ export class AlpenEngine {
 
   private onResize = (): void => {
     if (!this.container || this.disposed) return;
-    const w = Math.max(320, this.container.clientWidth);
-    const h = Math.max(240, this.container.clientHeight);
+    const { w, h } = this.getContainerDimensions();
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(w, h);
     this.applyResolutionAndComposerSize();
+  };
+
+  private onOrientationChange = (): void => {
+    this.onResize();
+    for (const delay of [120, 350]) {
+      const id = window.setTimeout(() => {
+        if (!this.disposed) this.onResize();
+      }, delay);
+      this.orientationTimers.push(id);
+    }
+  };
+
+  private onWebGLContextLost = (e: Event): void => {
+    e.preventDefault();
+    this.contextLost = true;
+    this.callbacks.onContextLostChange?.(true);
+  };
+
+  private onWebGLContextRestored = (): void => {
+    this.contextLost = false;
+    this.callbacks.onContextLostChange?.(false);
+    if (this.disposed) return;
+    this.applyGraphics({
+      preset: this.graphicsPreset,
+      showFps: true,
+      previewTouchUI: false,
+      dynamicResolution: this.dynamicResolutionEnabled,
+    });
+    this.onResize();
   };
 
   private buildInputState(): InputState {
@@ -1157,12 +1226,15 @@ export class AlpenEngine {
         godRaysEnabled: cfg.enableGodRays && this.runConfig.weather !== 'nevasca',
         comboMultiplier: this.comboMultiplier,
         grinding: phys.grinding,
+        isIOS: this.hardwareProfile.isIOS,
+        canvasWidth: this.renderer.domElement.width,
+        canvasHeight: this.renderer.domElement.height,
       };
     }
   }
 
   private stepSimulationSeconds = (seconds: number, holdKeys: string[] = []): AlpenDiagnostics | undefined => {
-    if (this.disposed) return undefined;
+    if (this.disposed || this.contextLost) return undefined;
     const added: string[] = [];
     for (const code of holdKeys) {
       if (!this.keys.has(code)) {
@@ -1195,6 +1267,11 @@ export class AlpenEngine {
   private loop = (nowMs: number): void => {
     if (this.disposed) return;
     this.rafId = requestAnimationFrame(this.loop);
+
+    if (this.contextLost) {
+      this.lastFrameMs = nowMs;
+      return;
+    }
 
     const rawDt = Math.min(0.05, Math.max(0.001, (nowMs - this.lastFrameMs) / 1000));
     this.lastFrameMs = nowMs;
@@ -1588,12 +1665,22 @@ export class AlpenEngine {
   dispose(): void {
     this.disposed = true;
     cancelAnimationFrame(this.rafId);
+    for (const id of this.orientationTimers) {
+      window.clearTimeout(id);
+    }
+    this.orientationTimers = [];
+    this.resizeObserver?.disconnect();
+    this.resizeObserver = null;
     if (window.__ALPEN_STEP_SIM__ === this.stepSimulationSeconds) {
       delete window.__ALPEN_STEP_SIM__;
     }
     window.removeEventListener('keydown', this.onKeyDown, true);
     window.removeEventListener('keyup', this.onKeyUp, true);
     window.removeEventListener('resize', this.onResize);
+    window.removeEventListener('orientationchange', this.onOrientationChange);
+    window.visualViewport?.removeEventListener('resize', this.onResize);
+    this.renderer.domElement.removeEventListener('webglcontextlost', this.onWebGLContextLost);
+    this.renderer.domElement.removeEventListener('webglcontextrestored', this.onWebGLContextRestored);
     this.skyVista.dispose();
     this.world.dispose();
     this.rig.dispose();

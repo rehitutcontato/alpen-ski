@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { CheckCircle2, Play, Radio, Shield } from 'lucide-react';
+import { CheckCircle2, Maximize2, Play, Radio, Shield, X } from 'lucide-react';
 import {
   ACADEMY_MISSIONS,
   ATMOSPHERE_CARDS,
@@ -17,9 +17,15 @@ import {
   TimeOfDay,
   WeatherType,
 } from '../types/game';
+import { BrowserKind } from '../utils/iosPlatform';
 
 interface ModeSelectHubProps {
   session: SessionState;
+  iosInstallBanner?: {
+    kind: BrowserKind;
+    onOpenGuide: () => void;
+    onDismiss: () => void;
+  } | null;
   onUpdatePlayerName: (name: string) => void;
   onUpdateEnvPrefs: (time: TimeOfDay, weather: WeatherType) => void;
   onUpdateSector: (sector: MountainSectorId) => void;
@@ -63,8 +69,34 @@ const SUB_EVENTS: Array<{
   },
 ];
 
+function getBannerText(kind: BrowserKind): { title: string; body: string } {
+  if (kind === 'google-app') {
+    return {
+      title: 'App Google detectado no iOS',
+      body: 'O app do Google trava a barra superior no iPhone. Abra no Safari e adicione à Tela de Início para 100% tela cheia.',
+    };
+  }
+  if (kind === 'in-app') {
+    return {
+      title: 'Navegador interno no iOS',
+      body: 'Este navegador impede tela cheia no iPhone. Abra no Safari ou Chrome para jogar sem barras.',
+    };
+  }
+  if (kind === 'chrome-ios') {
+    return {
+      title: 'Tela cheia no Chrome iOS',
+      body: 'Toque em Compartilhar (↑) → Adicionar à Tela de Início para abrir o ALPEN sem barra de endereço.',
+    };
+  }
+  return {
+    title: 'Tela cheia real no Safari iOS',
+    body: 'Toque em Compartilhar → Adicionar à Tela de Início para rodar sem barras e com área segura completa.',
+  };
+}
+
 export const ModeSelectHub: React.FC<ModeSelectHubProps> = ({
   session,
+  iosInstallBanner = null,
   onUpdatePlayerName,
   onUpdateEnvPrefs,
   onUpdateSector,
@@ -145,9 +177,42 @@ export const ModeSelectHub: React.FC<ModeSelectHubProps> = ({
     };
   }
 
+  const bannerCopy = iosInstallBanner ? getBannerText(iosInstallBanner.kind) : null;
+
   return (
     <main className="hub-scroll">
       <div className="hub-container">
+        {iosInstallBanner && bannerCopy && (
+          <div className="ios-banner" role="region" aria-label="Tela cheia no iOS">
+            <div className="ios-banner__content">
+              <Maximize2 size={16} color="var(--accent-ice)" style={{ flexShrink: 0, marginTop: 2 }} aria-hidden="true" />
+              <div>
+                <div className="ios-banner__title">{bannerCopy.title}</div>
+                <div className="ios-banner__body">{bannerCopy.body}</div>
+              </div>
+            </div>
+            <div className="ios-banner__actions">
+              <button
+                type="button"
+                className="alpen-btn alpen-btn-primary"
+                style={{ minHeight: 34, padding: '6px 12px', fontSize: '0.78rem' }}
+                onClick={iosInstallBanner.onOpenGuide}
+              >
+                Como ativar
+              </button>
+              <button
+                type="button"
+                className="alpen-btn alpen-btn-icon"
+                style={{ minWidth: 34, minHeight: 34 }}
+                onClick={iosInstallBanner.onDismiss}
+                aria-label="Dispensar aviso de tela cheia"
+              >
+                <X size={14} aria-hidden="true" />
+              </button>
+            </div>
+          </div>
+        )}
+
         <div className="arch-frame">
           {/* Top Mode Tabs */}
           <div className="chapter-tabs-bar" role="tablist" aria-label="Modos de descida">

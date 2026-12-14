@@ -3,6 +3,8 @@ import {
   ArrowLeft,
   Award,
   BookOpen,
+  Maximize2,
+  Minimize2,
   Music,
   Settings,
   Shield,
@@ -16,22 +18,30 @@ interface TopCommandBarProps {
   session: SessionState;
   inRun: boolean;
   spotifyOpen: boolean;
+  isStandalone?: boolean;
+  showFullscreenBtn?: boolean;
+  isFullscreen?: boolean;
   onOpenTutorial: () => void;
   onOpenArmory: () => void;
   onOpenSettings: () => void;
   onToggleSpotify: () => void;
   onToggleMute: () => void;
+  onToggleFullscreen?: () => void;
 }
 
 export const TopCommandBar: React.FC<TopCommandBarProps> = ({
   session,
   inRun,
   spotifyOpen,
+  isStandalone = false,
+  showFullscreenBtn = false,
+  isFullscreen = false,
   onOpenTutorial,
   onOpenArmory,
   onOpenSettings,
   onToggleSpotify,
   onToggleMute,
+  onToggleFullscreen,
 }) => {
   const eq = getEquipmentById(session.equippedEquipmentId);
   const ap = getApparelById(session.equippedApparelId);
@@ -41,7 +51,7 @@ export const TopCommandBar: React.FC<TopCommandBarProps> = ({
   return (
     <header className="top-command-bar">
       <div className="top-command-bar__left">
-        {!isElectronFile && (
+        {!isElectronFile && !isStandalone && (
           <a
             href="../"
             className="alpen-btn alpen-btn-icon"
@@ -133,6 +143,22 @@ export const TopCommandBar: React.FC<TopCommandBarProps> = ({
             <Volume2 size={15} aria-hidden="true" />
           )}
         </button>
+
+        {showFullscreenBtn && onToggleFullscreen && (
+          <button
+            type="button"
+            className="alpen-btn alpen-btn-icon"
+            onClick={onToggleFullscreen}
+            aria-label={isFullscreen ? 'Sair da tela cheia' : 'Tela cheia'}
+            title={isFullscreen ? 'Sair da tela cheia' : 'Tela cheia'}
+          >
+            {isFullscreen ? (
+              <Minimize2 size={15} color="var(--accent-ice)" aria-hidden="true" />
+            ) : (
+              <Maximize2 size={15} aria-hidden="true" />
+            )}
+          </button>
+        )}
 
         <button
           type="button"

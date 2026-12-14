@@ -207,8 +207,7 @@ export const SpotifyDock: React.FC<SpotifyDockProps> = ({ open, onClose }) => {
 
           <form onSubmit={handleLoadCustom} style={{ display: 'flex', gap: 6 }}>
             <input
-              className="alpen-input"
-              style={{ minHeight: 34, fontSize: '0.78rem', padding: '5px 9px' }}
+              className="alpen-input alpen-input--compact"
               placeholder="Cole link ou URI Spotify..."
               value={customUrl}
               onChange={(e) => setCustomUrl(e.target.value)}

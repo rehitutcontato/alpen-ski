@@ -50,8 +50,49 @@ export class AudioEngine {
     return buf;
   }
 
+  private configureIosAudioSession(): void {
+    try {
+      const nav = navigator as unknown as {
+        audioSession?: { type: string };
+      };
+      if (nav.audioSession && 'type' in nav.audioSession) {
+        nav.audioSession.type = 'playback';
+      }
+    } catch {
+      // Ignore if AudioSession API is unavailable or read-only
+    }
+  }
+
+  private unlockSilentPulse(): void {
+    if (!this.ctx) return;
+    try {
+      const buf = this.ctx.createBuffer(1, 1, this.ctx.sampleRate || 44100);
+      const src = this.ctx.createBufferSource();
+      src.buffer = buf;
+      src.connect(this.ctx.destination);
+      src.start(0);
+    } catch {
+      // Ignore silent pulse failure
+    }
+  }
+
+  async resumeIfNeeded(): Promise<void> {
+    if (!this.ctx) return;
+    this.configureIosAudioSession();
+    const state = this.ctx.state as string;
+    if (state === 'suspended' || state === 'interrupted') {
+      try {
+        await this.ctx.resume();
+        this.unlockSilentPulse();
+      } catch {
+        // Ignore until next user gesture
+      }
+    }
+  }
+
   async unlockAndStart(settings: AudioSettings): Promise<void> {
     this.settings = { ...settings };
+    this.configureIosAudioSession();
     if (!this.ctx) {
       const AudioCtx =
         window.AudioContext ||
@@ -103,9 +144,11 @@ export class AudioEngine {
       this.grindSource.start(0);
     }
 
-    if (this.ctx.state === 'suspended') {
+    const ctxState = this.ctx.state as string;
+    if (ctxState === 'suspended' || ctxState === 'interrupted') {
       try {
         await this.ctx.resume();
+        this.unlockSilentPulse();
       } catch {
         // Ignore browser autoplay guard until next gesture
       }

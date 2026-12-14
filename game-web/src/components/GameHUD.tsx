@@ -5,6 +5,8 @@ import {
   Camera,
   Gamepad2,
   Home,
+  Maximize2,
+  Minimize2,
   Pause,
   Play,
   RotateCcw,
@@ -26,10 +28,15 @@ interface GameHUDProps {
   showFps: boolean;
   muted: boolean;
   touchVisible?: boolean;
+  compactHud?: boolean;
+  showFullscreenBtn?: boolean;
+  isFullscreen?: boolean;
+  webglLost?: boolean;
   newlyUnlocked: string[];
   onTogglePause: () => void;
   onToggleCamera: () => void;
   onToggleMute: () => void;
+  onToggleFullscreen?: () => void;
   onOpenSettings: () => void;
   onRestart: () => void;
   onExitToHub: () => void;
@@ -44,10 +51,15 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(
     showFps,
     muted,
     touchVisible = false,
+    compactHud = false,
+    showFullscreenBtn = false,
+    isFullscreen = false,
+    webglLost = false,
     newlyUnlocked,
     onTogglePause,
     onToggleCamera,
     onToggleMute,
+    onToggleFullscreen,
     onOpenSettings,
     onRestart,
     onExitToHub,
@@ -135,7 +147,7 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(
     const highG = telemetry.gForce >= 1.5;
 
     return (
-      <div className="hud-overlay">
+      <div className={`hud-overlay ${compactHud ? 'hud-overlay--compact' : ''}`}>
         {telemetry.nightChaserDistanceM != null &&
           telemetry.nightChaserDistanceM < 38 &&
           !telemetry.crashed && <div className="danger-vignette-css" />}
@@ -245,6 +257,21 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(
                   <Volume2 size={14} aria-hidden="true" />
                 )}
               </button>
+              {showFullscreenBtn && onToggleFullscreen && (
+                <button
+                  type="button"
+                  className="hud-action-btn"
+                  onClick={onToggleFullscreen}
+                  title={isFullscreen ? 'Sair da tela cheia' : 'Tela cheia'}
+                  aria-label={isFullscreen ? 'Sair da tela cheia' : 'Tela cheia'}
+                >
+                  {isFullscreen ? (
+                    <Minimize2 size={14} color="var(--accent-ice)" aria-hidden="true" />
+                  ) : (
+                    <Maximize2 size={14} aria-hidden="true" />
+                  )}
+                </button>
+              )}
               <button
                 type="button"
                 className="hud-action-btn"
@@ -556,6 +583,45 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(
                     onClick={onExitToHub}
                   >
                     <Home size={15} aria-hidden="true" /> Hub de modos
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* WEBGL CONTEXT LOST RECOVERY (iOS / Safari GPU suspension) */}
+        {webglLost && !showEndModal && (
+          <div className="modal-backdrop hud-interactive">
+            <div className="modal-sheet" style={{ width: 'min(390px, 92vw)' }}>
+              <div className="modal-header">
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                  <AlertTriangle size={20} color="var(--status-amber)" aria-hidden="true" />
+                  <h2 className="display-title" style={{ fontSize: '1.2rem' }}>
+                    Restaurando gráficos 3D...
+                  </h2>
+                </div>
+              </div>
+              <div className="modal-body" style={{ gap: 12 }}>
+                <p style={{ margin: 0, fontSize: '0.84rem', color: 'var(--ink-muted)', lineHeight: 1.5 }}>
+                  O sistema suspendeu temporariamente a GPU WebGL em segundo plano. Aguarde a retomada automática ou reinicie a pista.
+                </p>
+                <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    className="alpen-btn alpen-btn-primary"
+                    style={{ flex: '1 1 150px', minHeight: 44 }}
+                    onClick={onRestart}
+                  >
+                    <RotateCcw size={15} aria-hidden="true" /> Reiniciar pista
+                  </button>
+                  <button
+                    type="button"
+                    className="alpen-btn"
+                    style={{ flex: '1 1 130px', minHeight: 44 }}
+                    onClick={onExitToHub}
+                  >
+                    <Home size={15} aria-hidden="true" /> Voltar ao hub
                   </button>
                 </div>
               </div>

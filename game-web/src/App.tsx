@@ -1,6 +1,7 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArmoryDrawer } from './components/ArmoryDrawer';
 import { GameHUD } from './components/GameHUD';
+import { IosFullscreenGuideModal } from './components/IosFullscreenGuideModal';
 import { MobileTouchControls, PortraitRotateGuard } from './components/MobileTouchControls';
 import { ModeSelectHub } from './components/ModeSelectHub';
 import { SettingsModal } from './components/SettingsModal';
@@ -27,6 +28,20 @@ import {
   TimeOfDay,
   WeatherType,
 } from './types/game';
+import {
+  createWakeLockController,
+  detectPlatformInfo,
+  enterNativeFullscreen,
+  exitNativeFullscreen,
+  installInRunTouchGuard,
+  installViewportHeightSync,
+  isDocumentFullscreen,
+  subscribeFullscreenChange,
+  tryLockLandscape,
+  WakeLockController,
+} from './utils/iosPlatform';
+
+const IOS_BANNER_DISMISSED_KEY = 'alpen_ios_banner_dismissed';
 
 const INITIAL_TELEMETRY: TelemetrySnapshot = {
   speedKmh: 0,
@@ -77,6 +92,17 @@ export const App: React.FC = () => {
   const [armoryOpen, setArmoryOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [spotifyOpen, setSpotifyOpen] = useState(false);
+  const [iosGuideOpen, setIosGuideOpen] = useState(false);
+  const [iosBannerDismissed, setIosBannerDismissed] = useState(() => {
+    try {
+      return window.sessionStorage.getItem(IOS_BANNER_DISMISSED_KEY) === '1';
+    } catch {
+      return false;
+    }
+  });
+  const [compactHud, setCompactHud] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(() => isDocumentFullscreen());
+  const [webglLost, setWebglLost] = useState(false);
 
   const [activeRun, setActiveRun] = useState<RunConfig | null>(null);
   const [paused, setPaused] = useState(false);
@@ -88,9 +114,12 @@ export const App: React.FC = () => {
     return window.matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 0;
   });
 
+  const platform = useMemo(() => detectPlatformInfo(), []);
   const stageRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<AlpenEngine | null>(null);
   const audioEngineRef = useRef<AudioEngine | null>(null);
+  const wakeLockRef = useRef<WakeLockController | null>(null);
+  const pausedByIosGuideRef = useRef(false);
   const sessionRef = useRef(session);
   sessionRef.current = session;
 
@@ -103,6 +132,71 @@ export const App: React.FC = () => {
     mq.addEventListener('change', checkTouch);
     return () => mq.removeEventListener('change', checkTouch);
   }, []);
+
+  useEffect(() => {
+    const stopViewportSync = installViewportHeightSync();
+    const stopFullscreenWatch = subscribeFullscreenChange(setIsFullscreen);
+    const wakeLock = createWakeLockController();
+    wakeLockRef.current = wakeLock;
+    return () => {
+      stopViewportSync();
+      stopFullscreenWatch();
+      wakeLock.dispose();
+      wakeLockRef.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!activeRun) return;
+    return installInRunTouchGuard();
+  }, [activeRun]);
+
+  useEffect(() => {
+    wakeLockRef.current?.setActive(
+      Boolean(activeRun) && !paused && !telemetry.crashed && !telemetry.runFinished
+    );
+  }, [activeRun, paused, telemetry.crashed, telemetry.runFinished]);
+
+  useEffect(() => {
+    if (!activeRun) return;
+
+    const handleBackgroundPause = () => {
+      if (document.hidden || !document.hasFocus()) {
+        setPaused(true);
+        engineRef.current?.setPaused(true);
+      }
+    };
+
+    const handleVisibility = () => {
+      if (document.hidden) {
+        setPaused(true);
+        engineRef.current?.setPaused(true);
+      }
+    };
+
+    const handlePageHide = () => {
+      setPaused(true);
+      engineRef.current?.setPaused(true);
+    };
+
+    const handleUserAudioResume = () => {
+      void audioEngineRef.current?.resumeIfNeeded();
+    };
+
+    document.addEventListener('visibilitychange', handleVisibility);
+    window.addEventListener('pagehide', handlePageHide);
+    window.addEventListener('blur', handleBackgroundPause);
+    window.addEventListener('pointerdown', handleUserAudioResume, { passive: true, capture: true });
+    window.addEventListener('touchstart', handleUserAudioResume, { passive: true, capture: true });
+
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibility);
+      window.removeEventListener('pagehide', handlePageHide);
+      window.removeEventListener('blur', handleBackgroundPause);
+      window.removeEventListener('pointerdown', handleUserAudioResume, true);
+      window.removeEventListener('touchstart', handleUserAudioResume, true);
+    };
+  }, [activeRun]);
 
   useEffect(() => {
     return () => {
@@ -118,10 +212,22 @@ export const App: React.FC = () => {
     });
   }, []);
 
+  const handleCloseIosGuide = useCallback(() => {
+    setIosGuideOpen(false);
+    if (pausedByIosGuideRef.current) {
+      pausedByIosGuideRef.current = false;
+      setPaused(false);
+      engineRef.current?.setPaused(false);
+    }
+  }, []);
+
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
-      if (settingsOpen) {
+      if (iosGuideOpen) {
+        e.stopPropagation();
+        handleCloseIosGuide();
+      } else if (settingsOpen) {
         e.stopPropagation();
         setSettingsOpen(false);
       } else if (armoryOpen) {
@@ -140,7 +246,7 @@ export const App: React.FC = () => {
     };
     window.addEventListener('keydown', onKeyDown, true);
     return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [settingsOpen, armoryOpen, tutorialOpen, spotifyOpen, updateAndSave]);
+  }, [iosGuideOpen, settingsOpen, armoryOpen, tutorialOpen, spotifyOpen, updateAndSave, handleCloseIosGuide]);
 
   const ensureAudio = useCallback(() => {
     if (!audioEngineRef.current) {
@@ -177,9 +283,11 @@ export const App: React.FC = () => {
   const handleResetSession = () => {
     engineRef.current?.dispose();
     engineRef.current = null;
+    pausedByIosGuideRef.current = false;
     setActiveRun(null);
     setPaused(false);
     setPortraitDismissed(false);
+    setWebglLost(false);
     const fresh = clearSession();
     setSession(fresh);
     setSettingsOpen(false);
@@ -205,12 +313,57 @@ export const App: React.FC = () => {
   const handleStartRun = (cfg: RunConfig) => {
     const audio = ensureAudio();
     void audio.unlockAndStart(sessionRef.current.audio);
+    pausedByIosGuideRef.current = false;
     setNewlyUnlocked([]);
     setPaused(false);
     setPortraitDismissed(false);
+    setWebglLost(false);
     setTelemetry(INITIAL_TELEMETRY);
     setActiveRun(cfg);
   };
+
+  const handleRequestFullscreen = useCallback(async () => {
+    if (platform.supportsNativeFullscreen) {
+      if (isDocumentFullscreen()) {
+        await exitNativeFullscreen();
+      } else {
+        const entered = await enterNativeFullscreen(document.documentElement);
+        if (entered && isTouchDevice) {
+          await tryLockLandscape();
+        }
+      }
+      return;
+    }
+
+    if (platform.isIOS && !platform.isStandalone) {
+      if (activeRun) {
+        setPaused((prev) => {
+          if (!prev) pausedByIosGuideRef.current = true;
+          return true;
+        });
+        engineRef.current?.setPaused(true);
+      }
+      setIosGuideOpen(true);
+    }
+  }, [platform, isTouchDevice, activeRun]);
+
+  const handleDismissIosBanner = useCallback(() => {
+    try {
+      window.sessionStorage.setItem(IOS_BANNER_DISMISSED_KEY, '1');
+    } catch {
+      // Ignore sessionStorage restriction
+    }
+    setIosBannerDismissed(true);
+  }, []);
+
+  const handleOpenIosGuideFromPortrait = useCallback(() => {
+    setPaused((prev) => {
+      if (!prev) pausedByIosGuideRef.current = true;
+      return true;
+    });
+    engineRef.current?.setPaused(true);
+    setIosGuideOpen(true);
+  }, []);
 
   // Mount / Dispose Three.js AlpenEngine when activeRun changes
   useEffect(() => {
@@ -237,6 +390,7 @@ export const App: React.FC = () => {
           });
         },
         onMuteToggle: handleToggleMute,
+        onContextLostChange: (lost) => setWebglLost(lost),
         onRunComplete: (res) => {
           const s = sessionRef.current;
           const eq = getEquipmentById(s.equippedEquipmentId);
@@ -290,21 +444,29 @@ export const App: React.FC = () => {
   }, []);
 
   const handleRestartRun = useCallback(() => {
+    pausedByIosGuideRef.current = false;
     setNewlyUnlocked([]);
     setPaused(false);
+    setWebglLost(false);
     engineRef.current?.restartRun();
   }, []);
 
   const handleExitToHub = useCallback(() => {
+    pausedByIosGuideRef.current = false;
     engineRef.current?.dispose();
     engineRef.current = null;
     setActiveRun(null);
     setPaused(false);
     setPortraitDismissed(false);
+    setWebglLost(false);
   }, []);
 
   const handleTouchInput = useCallback((partial: Partial<InputState>) => {
     engineRef.current?.setTouchInput(partial);
+  }, []);
+
+  const handleTouchInteract = useCallback(() => {
+    void audioEngineRef.current?.resumeIfNeeded();
   }, []);
 
   const handleToggleCamera = useCallback(() => {
@@ -320,10 +482,26 @@ export const App: React.FC = () => {
   const showTouchControls =
     Boolean(activeRun) && (isTouchDevice || session.graphics.previewTouchUI);
 
+  const showFullscreenBtn =
+    !platform.isElectronFile &&
+    !platform.isStandalone &&
+    (platform.supportsNativeFullscreen || platform.isIOS);
+
+  const iosInstallBanner =
+    platform.isIOS && !platform.isStandalone && !iosBannerDismissed
+      ? {
+          kind: platform.browserKind,
+          onOpenGuide: () => setIosGuideOpen(true),
+          onDismiss: handleDismissIosBanner,
+        }
+      : null;
+
   return (
     <div className="app-shell" data-graphics={session.graphics.preset}>
       <PortraitRotateGuard
         active={Boolean(activeRun) && !portraitDismissed}
+        platform={platform}
+        onOpenIosFullscreenGuide={handleOpenIosGuideFromPortrait}
         onDismissPortrait={() => setPortraitDismissed(true)}
       />
 
@@ -333,14 +511,19 @@ export const App: React.FC = () => {
             session={session}
             inRun={false}
             spotifyOpen={spotifyOpen}
+            isStandalone={platform.isStandalone}
+            showFullscreenBtn={showFullscreenBtn}
+            isFullscreen={isFullscreen}
             onOpenTutorial={() => setTutorialOpen(true)}
             onOpenArmory={() => setArmoryOpen(true)}
             onOpenSettings={() => setSettingsOpen(true)}
             onToggleSpotify={() => setSpotifyOpen((v) => !v)}
             onToggleMute={handleToggleMute}
+            onToggleFullscreen={handleRequestFullscreen}
           />
           <ModeSelectHub
             session={session}
+            iosInstallBanner={iosInstallBanner}
             onUpdatePlayerName={(name) =>
               updateAndSave((prev) => ({ ...prev, playerName: name }))
             }
@@ -371,10 +554,15 @@ export const App: React.FC = () => {
             showFps={session.graphics.showFps}
             muted={session.audio.muted}
             touchVisible={showTouchControls}
+            compactHud={compactHud}
+            showFullscreenBtn={showFullscreenBtn}
+            isFullscreen={isFullscreen}
+            webglLost={webglLost}
             newlyUnlocked={newlyUnlocked}
             onTogglePause={handleTogglePause}
             onToggleCamera={handleToggleCamera}
             onToggleMute={handleToggleMute}
+            onToggleFullscreen={handleRequestFullscreen}
             onOpenSettings={handleOpenInRunSettings}
             onRestart={handleRestartRun}
             onExitToHub={handleExitToHub}
@@ -384,6 +572,7 @@ export const App: React.FC = () => {
             airborne={telemetry.airborne}
             grinding={telemetry.grinding}
             onInput={handleTouchInput}
+            onInteract={handleTouchInteract}
           />
         </>
       )}
@@ -411,6 +600,15 @@ export const App: React.FC = () => {
       <SpotifyDock
         open={spotifyOpen && !showTouchControls}
         onClose={() => setSpotifyOpen(false)}
+      />
+
+      <IosFullscreenGuideModal
+        open={iosGuideOpen}
+        platform={platform}
+        inRun={Boolean(activeRun)}
+        compactHud={compactHud}
+        onToggleCompactHud={() => setCompactHud((v) => !v)}
+        onClose={handleCloseIosGuide}
       />
     </div>
   );

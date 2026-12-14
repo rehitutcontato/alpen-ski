@@ -10,33 +10,30 @@ import {
   Zap,
 } from 'lucide-react';
 import { GrabType, InputState } from '../types/game';
+import {
+  enterNativeFullscreen,
+  PlatformInfo,
+  tryLockLandscape,
+} from '../utils/iosPlatform';
 
 interface PortraitRotateGuardProps {
   active: boolean;
+  platform: PlatformInfo;
+  onOpenIosFullscreenGuide: () => void;
   onDismissPortrait: () => void;
 }
 
 export const PortraitRotateGuard: React.FC<PortraitRotateGuardProps> = ({
   active,
+  platform,
+  onOpenIosFullscreenGuide,
   onDismissPortrait,
 }) => {
   if (!active) return null;
 
   const requestLandscape = async () => {
-    try {
-      const el = document.documentElement;
-      if (el.requestFullscreen && !document.fullscreenElement) {
-        await el.requestFullscreen();
-      }
-      const orientation = screen.orientation as unknown as {
-        lock?: (mode: string) => Promise<void>;
-      };
-      if (orientation?.lock) {
-        await orientation.lock('landscape');
-      }
-    } catch {
-      // iOS Safari ignores orientation.lock; user rotates physically
-    }
+    await enterNativeFullscreen(document.documentElement);
+    await tryLockLandscape();
   };
 
   return (
@@ -45,39 +42,68 @@ export const PortraitRotateGuard: React.FC<PortraitRotateGuardProps> = ({
         className="alpen-panel"
         style={{
           padding: 24,
-          maxWidth: 340,
+          maxWidth: 350,
           width: '100%',
           display: 'flex',
           flexDirection: 'column',
           alignItems: 'center',
           textAlign: 'center',
-          gap: 14,
+          gap: 12,
         }}
       >
         <RotateCw size={34} color="var(--accent-ice)" aria-hidden="true" />
-        <h2 className="display-title" style={{ fontSize: '1.3rem' }}>
-          Gire para modo paisagem
+        <h2 className="display-title" style={{ fontSize: '1.28rem' }}>
+          {platform.isIPhone ? 'Gire o iPhone para paisagem' : 'Gire para modo paisagem'}
         </h2>
-        <p style={{ margin: 0, fontSize: '0.86rem', color: 'var(--ink-muted)', lineHeight: 1.5 }}>
-          Os controles ergonômicos e o campo visual em primeira pessoa rendem melhor com o aparelho na horizontal.
+        <p style={{ margin: 0, fontSize: '0.85rem', color: 'var(--ink-muted)', lineHeight: 1.5 }}>
+          {platform.isIPhone
+            ? 'Para enxergar mais pista lateral e alcançar com conforto o pad CARVE e os botões de salto, gire o aparelho na horizontal.'
+            : 'Os controles ergonômicos e o campo visual em primeira pessoa rendem melhor com o aparelho na horizontal.'}
         </p>
-        <button
-          type="button"
-          className="alpen-btn alpen-btn-primary"
-          style={{ width: '100%', minHeight: 44 }}
-          onClick={requestLandscape}
-        >
-          <Maximize2 size={15} aria-hidden="true" />
-          <span>Tela cheia e paisagem</span>
-        </button>
-        <button
-          type="button"
-          className="alpen-btn"
-          style={{ width: '100%', minHeight: 42 }}
-          onClick={onDismissPortrait}
-        >
-          Continuar em retrato
-        </button>
+
+        {platform.supportsNativeFullscreen ? (
+          <>
+            <button
+              type="button"
+              className="alpen-btn alpen-btn-primary"
+              style={{ width: '100%', minHeight: 44 }}
+              onClick={requestLandscape}
+            >
+              <Maximize2 size={15} aria-hidden="true" />
+              <span>Tela cheia e paisagem</span>
+            </button>
+            <button
+              type="button"
+              className="alpen-btn"
+              style={{ width: '100%', minHeight: 42 }}
+              onClick={onDismissPortrait}
+            >
+              Continuar em retrato
+            </button>
+          </>
+        ) : (
+          <>
+            <button
+              type="button"
+              className="alpen-btn alpen-btn-primary"
+              style={{ width: '100%', minHeight: 44 }}
+              onClick={onDismissPortrait}
+            >
+              Continuar em retrato
+            </button>
+            {platform.isIOS && !platform.isStandalone && (
+              <button
+                type="button"
+                className="alpen-btn"
+                style={{ width: '100%', minHeight: 42 }}
+                onClick={onOpenIosFullscreenGuide}
+              >
+                <Maximize2 size={15} aria-hidden="true" />
+                <span>Tela cheia sem barras (iOS)</span>
+              </button>
+            )}
+          </>
+        )}
       </div>
     </div>
   );
@@ -132,6 +158,7 @@ const TouchHoldButton: React.FC<TouchHoldButtonProps> = ({
       className={`touch-btn ${className} ${pressed ? 'is-pressed' : ''}`}
       aria-label={ariaLabel}
       onContextMenu={(e) => e.preventDefault()}
+      onDragStart={(e) => e.preventDefault()}
       onPointerDown={(e) => {
         e.preventDefault();
         if (pointerIdRef.current !== null) return;
@@ -163,6 +190,7 @@ interface MobileTouchControlsProps {
   airborne: boolean;
   grinding: boolean;
   onInput: (partial: Partial<InputState>) => void;
+  onInteract?: () => void;
 }
 
 const GRAB_CYCLE: GrabType[] = ['indy', 'mute', 'method'];
@@ -174,7 +202,7 @@ const GRAB_LABELS: Record<GrabType, string> = {
 };
 
 export const MobileTouchControls: React.FC<MobileTouchControlsProps> = React.memo(
-  ({ visible, airborne, grinding, onInput }) => {
+  ({ visible, airborne, grinding, onInput, onInteract }) => {
     const [padSteer, setPadSteer] = useState(0);
     const [padActive, setPadActive] = useState(false);
     const [grabIndex, setGrabIndex] = useState(0);
@@ -201,22 +229,26 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = React.mem
       });
     }, []);
 
-    // Release stuck inputs on blur, tab hide, unmount, or visibility toggle
+    // Release stuck inputs on blur, tab hide, pagehide, orientationchange, or visibility toggle
     useEffect(() => {
       if (!visible) {
         resetAllTouches();
         return;
       }
 
-      const handleBlur = () => resetAllTouches();
+      const handleReset = () => resetAllTouches();
       const handleVisibility = () => {
         if (document.hidden) resetAllTouches();
       };
 
-      window.addEventListener('blur', handleBlur);
+      window.addEventListener('blur', handleReset);
+      window.addEventListener('pagehide', handleReset);
+      window.addEventListener('orientationchange', handleReset);
       document.addEventListener('visibilitychange', handleVisibility);
       return () => {
-        window.removeEventListener('blur', handleBlur);
+        window.removeEventListener('blur', handleReset);
+        window.removeEventListener('pagehide', handleReset);
+        window.removeEventListener('orientationchange', handleReset);
         document.removeEventListener('visibilitychange', handleVisibility);
         resetAllTouches();
       };
@@ -278,8 +310,10 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = React.mem
           aria-valuemax={100}
           aria-valuenow={Math.round(padSteer * 100)}
           onContextMenu={(e) => e.preventDefault()}
+          onDragStart={(e) => e.preventDefault()}
           onPointerDown={(e) => {
             e.preventDefault();
+            onInteract?.();
             padPointerId.current = e.pointerId;
             setPadActive(true);
             try {
@@ -334,6 +368,7 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = React.mem
             className={`touch-btn--slot1 ${slot1ModeClass}`}
             ariaLabel={grinding ? 'Pop do rail' : airborne ? `Grab ${GRAB_LABELS[currentGrab]}` : 'Ollie'}
             onPress={() => {
+              onInteract?.();
               if (airborne && !grinding) {
                 onInput({ grab: currentGrab });
               } else {
@@ -371,7 +406,10 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = React.mem
           <TouchHoldButton
             className={`touch-btn--slot2 ${!airborne ? 'is-brake' : ''}`}
             ariaLabel={airborne ? 'Girar para esquerda' : 'Freio'}
-            onPress={() => onInput(airborne ? { spin: 1 } : { brake: true })}
+            onPress={() => {
+              onInteract?.();
+              onInput(airborne ? { spin: 1 } : { brake: true });
+            }}
             onRelease={() => onInput(airborne ? { spin: 0 } : { brake: false })}
           >
             {airborne ? (
@@ -391,7 +429,10 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = React.mem
           <TouchHoldButton
             className={`touch-btn--slot3 ${!airborne ? 'is-push' : ''}`}
             ariaLabel={airborne ? 'Girar para direita' : 'Impulso'}
-            onPress={() => onInput(airborne ? { spin: -1 } : { push: true })}
+            onPress={() => {
+              onInteract?.();
+              onInput(airborne ? { spin: -1 } : { push: true });
+            }}
             onRelease={() => onInput(airborne ? { spin: 0 } : { push: false })}
           >
             {airborne ? (
@@ -411,9 +452,10 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = React.mem
           <TouchHoldButton
             className="touch-btn--slot4"
             ariaLabel={grinding ? 'Nosepress' : airborne ? 'Frontflip' : 'Tuck aerodinâmico'}
-            onPress={() =>
-              onInput(airborne && !grinding ? { flip: 1 } : { tuck: true })
-            }
+            onPress={() => {
+              onInteract?.();
+              onInput(airborne && !grinding ? { flip: 1 } : { tuck: true });
+            }}
             onRelease={() =>
               onInput(airborne && !grinding ? { flip: 0 } : { tuck: false })
             }

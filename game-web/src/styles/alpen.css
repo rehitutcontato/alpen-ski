@@ -58,7 +58,9 @@ body,
   padding: 0;
   width: 100%;
   height: 100dvh;
+  height: var(--app-height, 100dvh);
   overflow: hidden;
+  overscroll-behavior: none;
   background-color: var(--bg);
   color: var(--ink);
   font-family: var(--font-sans);
@@ -66,7 +68,11 @@ body,
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+  -webkit-text-size-adjust: 100%;
+  -webkit-user-select: none;
   user-select: none;
+  -webkit-touch-callout: none;
+  touch-action: manipulation;
 }
 
 button,
@@ -97,6 +103,7 @@ button {
   position: relative;
   width: 100%;
   height: 100dvh;
+  height: var(--app-height, 100dvh);
   overflow: hidden;
   background-color: var(--bg);
   display: flex;
@@ -108,6 +115,9 @@ button {
   min-height: 0;
   overflow-y: auto;
   overflow-x: hidden;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-y: contain;
+  touch-action: pan-y;
   padding:
     16px
     max(16px, env(safe-area-inset-right))
@@ -387,7 +397,22 @@ button {
   color: var(--ink);
   font-size: 0.9rem;
   outline: none;
+  -webkit-user-select: text;
+  user-select: text;
   transition: border-color 160ms var(--ease-out-expo);
+}
+
+.alpen-input--compact {
+  min-height: 34px;
+  padding: 5px 9px;
+  font-size: 0.8rem;
+}
+
+@media (pointer: coarse) {
+  .alpen-input,
+  .alpen-input--compact {
+    font-size: 16px;
+  }
 }
 
 .alpen-input:focus {
@@ -502,8 +527,12 @@ button {
    ========================================================================== */
 .top-command-bar {
   flex-shrink: 0;
-  height: 56px;
-  padding: 0 max(20px, env(safe-area-inset-right)) 0 max(20px, env(safe-area-inset-left));
+  min-height: calc(56px + env(safe-area-inset-top));
+  padding:
+    env(safe-area-inset-top)
+    max(20px, env(safe-area-inset-right))
+    0
+    max(20px, env(safe-area-inset-left));
   border-bottom: 1px solid var(--border);
   background-color: var(--bg);
   display: flex;
@@ -583,8 +612,12 @@ button {
 
 @media (max-width: 720px) {
   .top-command-bar {
-    height: 50px;
-    padding: 0 max(10px, env(safe-area-inset-right)) 0 max(10px, env(safe-area-inset-left));
+    min-height: calc(50px + env(safe-area-inset-top));
+    padding:
+      env(safe-area-inset-top)
+      max(10px, env(safe-area-inset-right))
+      0
+      max(10px, env(safe-area-inset-left));
     gap: 6px;
   }
 
@@ -991,7 +1024,16 @@ button {
   inset: 0;
   width: 100%;
   height: 100dvh;
+  height: var(--app-height, 100dvh);
   z-index: 1;
+  touch-action: none;
+}
+
+.canvas-stage canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
 }
 
 .hud-overlay {
@@ -1007,6 +1049,26 @@ button {
   display: flex;
   flex-direction: column;
   justify-content: space-between;
+}
+
+.hud-overlay--compact {
+  padding:
+    max(6px, env(safe-area-inset-top))
+    max(10px, env(safe-area-inset-right))
+    max(8px, env(safe-area-inset-bottom))
+    max(10px, env(safe-area-inset-left));
+}
+
+.hud-overlay--compact .hud-mobile-cluster {
+  padding: 5px 9px;
+}
+
+.hud-overlay--compact .hud-mobile-meta {
+  display: none;
+}
+
+.hud-overlay--compact .hud-alert-lane {
+  top: calc(max(6px, env(safe-area-inset-top)) + 42px);
 }
 
 .hud-interactive {
@@ -1247,6 +1309,44 @@ button {
   }
 }
 
+@media (max-width: 440px) {
+  .hud-top-row {
+    gap: 6px;
+    align-items: flex-start;
+  }
+
+  .hud-mobile-cluster {
+    padding: 5px 8px;
+    min-width: 0;
+  }
+
+  .hud-mobile-cluster > div:first-child {
+    gap: 6px !important;
+    flex-wrap: wrap;
+  }
+
+  .hud-mobile-speed {
+    font-size: 1.12rem;
+  }
+
+  .hud-actions-group {
+    gap: 4px;
+    flex-shrink: 0;
+  }
+
+  .hud-action-btn {
+    min-width: 34px;
+    min-height: 36px;
+    padding: 0 5px;
+  }
+
+  .hud-chip {
+    min-height: 34px;
+    padding: 0 7px;
+    font-size: 0.72rem;
+  }
+}
+
 /* ==========================================================================
    Ergonomic Mobile Touch Controls (Left Free Carve + Right 4-Slot Arc)
    ========================================================================== */
@@ -1255,10 +1355,13 @@ button {
   inset: 0;
   z-index: 30;
   pointer-events: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
   padding:
     max(10px, env(safe-area-inset-top))
     max(16px, env(safe-area-inset-right))
-    max(14px, env(safe-area-inset-bottom))
+    max(14px, calc(env(safe-area-inset-bottom) + 6px))
     max(16px, env(safe-area-inset-left));
   display: flex;
   align-items: flex-end;
@@ -1282,6 +1385,7 @@ button {
   font-size: 0.74rem;
   font-weight: 600;
   letter-spacing: 0.06em;
+  -webkit-user-select: none;
   user-select: none;
   overflow: hidden;
   transition: border-color 140ms var(--ease-out-expo);
@@ -1370,7 +1474,9 @@ button {
   font-size: 0.68rem;
   font-weight: 600;
   letter-spacing: 0.01em;
+  -webkit-user-select: none;
   user-select: none;
+  -webkit-touch-callout: none;
   transition:
     background-color 90ms var(--ease-out-expo),
     border-color 90ms var(--ease-out-expo),
@@ -1445,7 +1551,7 @@ button {
     padding:
       max(8px, env(safe-area-inset-top))
       max(14px, env(safe-area-inset-right))
-      max(12px, env(safe-area-inset-bottom))
+      max(12px, calc(env(safe-area-inset-bottom) + 4px))
       max(14px, env(safe-area-inset-left));
   }
 
@@ -1454,6 +1560,7 @@ button {
     --arc-s: 50px;
     --arc-gap: 12px;
     width: calc(var(--arc-p) + var(--arc-gap) + var(--arc-s) + 6px);
+    height: calc(var(--arc-p) + var(--arc-gap) + var(--arc-s) + 2px);
   }
 
   .touch-btn {
@@ -1469,6 +1576,46 @@ button {
   .carve-pad__thumb {
     width: 28px;
     height: 28px;
+  }
+}
+
+@media (max-height: 360px) {
+  .hud-overlay {
+    padding:
+      max(6px, env(safe-area-inset-top))
+      max(10px, env(safe-area-inset-right))
+      max(6px, env(safe-area-inset-bottom))
+      max(10px, env(safe-area-inset-left));
+  }
+
+  .hud-alert-lane {
+    top: calc(max(6px, env(safe-area-inset-top)) + 44px);
+  }
+
+  .touch-layer {
+    padding:
+      max(6px, env(safe-area-inset-top))
+      max(10px, env(safe-area-inset-right))
+      max(8px, calc(env(safe-area-inset-bottom) + 4px))
+      max(10px, env(safe-area-inset-left));
+  }
+
+  .carve-pad {
+    width: clamp(148px, 23vw, 186px);
+    height: 52px;
+  }
+
+  .touch-right-arc {
+    --arc-p: 54px;
+    --arc-s: 46px;
+    --arc-gap: 10px;
+    width: calc(var(--arc-p) + var(--arc-gap) + var(--arc-s) + 6px);
+    height: calc(var(--arc-p) + var(--arc-gap) + var(--arc-s) + 2px);
+  }
+
+  .touch-btn--slot3 {
+    right: calc(var(--arc-p) + var(--arc-gap) + 4px);
+    bottom: calc(var(--arc-s) + var(--arc-gap) + 6px);
   }
 }
 
@@ -1493,9 +1640,123 @@ button {
     display: flex;
     align-items: center;
     justify-content: center;
-    padding: 24px;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    padding:
+      max(16px, env(safe-area-inset-top))
+      max(16px, env(safe-area-inset-right))
+      max(16px, env(safe-area-inset-bottom))
+      max(16px, env(safe-area-inset-left));
     background-color: rgba(16, 16, 16, 0.96);
   }
+}
+
+/* ==========================================================================
+   iOS Fullscreen Banner & Guide Modal (Obsidian Matte)
+   ========================================================================== */
+.ios-banner {
+  background-color: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--accent-ice);
+  border-radius: var(--radius-md);
+  padding: 12px 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.ios-banner__content {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  flex: 1 1 260px;
+  min-width: 0;
+}
+
+.ios-banner__title {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--ink);
+  line-height: 1.3;
+}
+
+.ios-banner__body {
+  font-size: 0.78rem;
+  color: var(--ink-muted);
+  line-height: 1.4;
+  margin-top: 2px;
+}
+
+.ios-banner__actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.ios-env-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--accent-ice-border);
+  background-color: var(--accent-ice-soft);
+  color: var(--accent-ice);
+  font-size: 0.72rem;
+  font-weight: 600;
+}
+
+.ios-guide-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  background-color: var(--border);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+}
+
+.ios-guide-step {
+  background-color: var(--bg);
+  padding: 12px 14px;
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.ios-guide-num {
+  width: 24px;
+  height: 24px;
+  flex-shrink: 0;
+  border-radius: 3px;
+  border: 1px solid var(--accent-ice-border);
+  background-color: var(--accent-ice-soft);
+  color: var(--accent-ice);
+  font-size: 0.78rem;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-top: 1px;
+}
+
+.ios-guide-step__title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.86rem;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.ios-guide-step__desc {
+  margin: 4px 0 0;
+  font-size: 0.8rem;
+  color: var(--ink-muted);
+  line-height: 1.45;
 }
 
 /* ==========================================================================
@@ -1516,11 +1777,15 @@ button {
   background-color: rgba(8, 8, 10, 0.84);
 }
 
+.modal-backdrop--top {
+  z-index: 100;
+}
+
 .modal-sheet {
   background-color: var(--bg-elevated);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-md);
-  max-height: 90dvh;
+  max-height: calc(var(--app-height, 100dvh) - max(24px, env(safe-area-inset-top) + env(safe-area-inset-bottom)));
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -1540,6 +1805,9 @@ button {
 .modal-body {
   flex: 1 1 auto;
   overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-y: contain;
+  touch-action: pan-y;
   padding: 18px 20px;
   display: flex;
   flex-direction: column;

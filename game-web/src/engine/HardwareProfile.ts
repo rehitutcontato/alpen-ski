@@ -1,10 +1,13 @@
 import { GraphicsPreset } from '../types/game';
+import { detectPlatformInfo } from '../utils/iosPlatform';
 
 export interface HardwareProfile {
   rawRenderer: string;
   gpuLabel: string;
   cores: number;
   dpr: number;
+  isIOS: boolean;
+  isIPad: boolean;
   isSoftware: boolean;
   isLowEnd: boolean;
   recommendedPreset: GraphicsPreset;
@@ -116,6 +119,9 @@ export function detectHardwareProfile(): HardwareProfile {
   const gpuLabel = extractGpuLabel(rawRenderer);
   const cores = typeof navigator !== 'undefined' && navigator.hardwareConcurrency ? navigator.hardwareConcurrency : 4;
   const dpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
+  const plat = detectPlatformInfo();
+  const isIOS = plat.isIOS;
+  const isIPad = plat.isIPad;
   const isTouch =
     typeof window !== 'undefined' &&
     ((typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0) ||
@@ -139,6 +145,15 @@ export function detectHardwareProfile(): HardwareProfile {
     recommendedPreset = 'baixo';
     isLowEnd = true;
     reason = 'PC i5 3ª Gen / Intel HD Graphics ou GPU antiga detectada: modo Baixo entrega 60 FPS estáveis';
+  } else if (isIOS && !isIPad) {
+    recommendedPreset = 'alto';
+    reason = 'iPhone / WebKit iOS detectado: modo Alto entrega 60 FPS com Snow SSS sem estourar memória (Ultra/4K opcionais)';
+  } else if (isIOS && isIPad) {
+    recommendedPreset = cores >= 8 ? 'ultra' : 'alto';
+    reason =
+      cores >= 8
+        ? 'iPad Pro / Apple Silicon detectado: modo Ultra calibrado para WebKit iPadOS'
+        : 'iPadOS detectado: modo Alto equilibrado para WebKit';
   } else if (
     /rtx\s*(30[89]|40|50)|rx\s*(7[89]|90)|apple\s*m[3-9]|adreno\s*(740|750|8[0-9]{2})|immortalis-g(720|925)|mali-g(720|925)/i.test(
       rawRenderer
@@ -183,6 +198,8 @@ export function detectHardwareProfile(): HardwareProfile {
     gpuLabel,
     cores,
     dpr,
+    isIOS,
+    isIPad,
     isSoftware,
     isLowEnd,
     recommendedPreset,

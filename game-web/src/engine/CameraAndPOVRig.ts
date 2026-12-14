@@ -704,9 +704,17 @@ export class CameraAndPOVRig {
       this.rightArmGroup.rotation.z = THREE.MathUtils.lerp(this.rightArmGroup.rotation.z, 0, 0.2);
     }
 
-    // 4. Dynamic Action-Cam FOV (84° -> 104°) scaled by speed & tuck
+    // 4. Dynamic Action-Cam FOV (84° -> 104° + portrait boost) scaled by speed & tuck
     const baseFov = this.mode === 'pov' ? 84 : 74;
-    const targetFov = baseFov + speedNorm * 16 + (phys.tucking ? 4 : 0) + (phys.grinding ? 3 : 0);
+    const aspect = this.camera.aspect || 1;
+    const portraitFovBoost =
+      aspect < 1.0 ? THREE.MathUtils.clamp((1.0 - aspect) * 24, 0, 14) : 0;
+    const targetFov =
+      baseFov +
+      portraitFovBoost +
+      speedNorm * 16 +
+      (phys.tucking ? 4 : 0) +
+      (phys.grinding ? 3 : 0);
     this.currentFov = THREE.MathUtils.lerp(this.currentFov, targetFov, 1 - Math.exp(-dt * 5.5));
     if (Math.abs(this.camera.fov - this.currentFov) > 0.05) {
       this.camera.fov = this.currentFov;

@@ -28,6 +28,7 @@ const MIME_TYPES = {
   '.exe': 'application/vnd.microsoft.portable-executable',
   '.zip': 'application/zip',
   '.json': 'application/json; charset=utf-8',
+  '.webmanifest': 'application/manifest+json; charset=utf-8',
   '.woff2': 'font/woff2',
   '.txt': 'text/plain; charset=utf-8',
 };

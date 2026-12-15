@@ -1,5 +1,17 @@
 import React, { useState } from 'react';
-import { CheckCircle2, Disc3, Maximize2, Music, Pause, Play, Radio, Shield, X } from 'lucide-react';
+import {
+  CheckCircle2,
+  Disc3,
+  Maximize2,
+  Music,
+  Pause,
+  Play,
+  Radio,
+  Shield,
+  SkipBack,
+  SkipForward,
+  X,
+} from 'lucide-react';
 import {
   ACADEMY_MISSIONS,
   ATMOSPHERE_CARDS,
@@ -10,10 +22,11 @@ import {
 import {
   getPlaylistsByStyle,
   getSpotifyPlaylistById,
+  MusicTrackItem,
   SPOTIFY_STYLES,
   SpotifyPlaylistItem,
 } from '../data/spotifyCatalog';
-import { SpotifyPlaybackStatus } from '../hooks/useSpotifyPlayer';
+import { MusicPlaybackStatus } from '../hooks/useYouTubePlayer';
 import {
   CompetitionSubEvent,
   GameMode,
@@ -35,7 +48,8 @@ interface ModeSelectHubProps {
     onDismiss: () => void;
   } | null;
   musicPlaying: boolean;
-  musicStatus: SpotifyPlaybackStatus;
+  musicStatus: MusicPlaybackStatus;
+  currentTrack: MusicTrackItem | null;
   customMusicLabel: string | null;
   onUpdatePlayerName: (name: string) => void;
   onUpdateEnvPrefs: (time: TimeOfDay, weather: WeatherType) => void;
@@ -43,6 +57,8 @@ interface ModeSelectHubProps {
   onSelectMusicStyle: (style: SpotifyStyleId) => void;
   onSelectPlaylist: (playlist: SpotifyPlaylistItem) => void;
   onToggleMusicPlay: () => void;
+  onPrevTrack: () => void;
+  onNextTrack: () => void;
   onOpenSpotifyDeck: () => void;
   onStartRun: (config: RunConfig) => void;
   onOpenArmory: () => void;
@@ -114,6 +130,7 @@ export const ModeSelectHub: React.FC<ModeSelectHubProps> = ({
   iosInstallBanner = null,
   musicPlaying,
   musicStatus,
+  currentTrack,
   customMusicLabel,
   onUpdatePlayerName,
   onUpdateEnvPrefs,
@@ -121,6 +138,8 @@ export const ModeSelectHub: React.FC<ModeSelectHubProps> = ({
   onSelectMusicStyle,
   onSelectPlaylist,
   onToggleMusicPlay,
+  onPrevTrack,
+  onNextTrack,
   onOpenSpotifyDeck,
   onStartRun,
   onOpenArmory,
@@ -637,7 +656,7 @@ export const ModeSelectHub: React.FC<ModeSelectHubProps> = ({
                   </div>
                 </div>
 
-                {/* Soundtrack Style Selector (Spotify Live Auto-Play) */}
+                {/* Soundtrack Style Selector (Full-Track YouTube Mirror) */}
                 <div className="hub-soundtrack-card">
                   <div className="hub-section-label" style={{ marginBottom: 8 }}>
                     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
@@ -647,10 +666,10 @@ export const ModeSelectHub: React.FC<ModeSelectHubProps> = ({
                         className={musicPlaying && !session.audio.muted ? 'spotify-disc-spin' : ''}
                         aria-hidden="true"
                       />
-                      <span>Trilha · Spotify</span>
+                      <span>Trilha · Completa</span>
                     </span>
 
-                    <div style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                    <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
                       <span
                         className={`spotify-status-pill ${
                           session.audio.muted
@@ -668,10 +687,22 @@ export const ModeSelectHub: React.FC<ModeSelectHubProps> = ({
                             ? 'Tocando'
                             : musicStatus === 'blocked'
                               ? 'Toque p/ tocar'
-                              : musicStatus === 'paused'
-                                ? 'Pausado'
-                                : 'Pronto'}
+                              : musicStatus === 'error'
+                                ? 'Offline'
+                                : musicStatus === 'paused'
+                                  ? 'Pausado'
+                                  : 'Pronto'}
                       </span>
+                      <button
+                        type="button"
+                        className="alpen-btn alpen-btn-icon"
+                        style={{ minWidth: 26, minHeight: 28, padding: 0 }}
+                        onClick={onPrevTrack}
+                        title="Faixa anterior"
+                        aria-label="Faixa anterior"
+                      >
+                        <SkipBack size={11} aria-hidden="true" />
+                      </button>
                       <button
                         type="button"
                         className="alpen-btn alpen-btn-icon"
@@ -686,6 +717,16 @@ export const ModeSelectHub: React.FC<ModeSelectHubProps> = ({
                         ) : (
                           <Play size={12} aria-hidden="true" />
                         )}
+                      </button>
+                      <button
+                        type="button"
+                        className="alpen-btn alpen-btn-icon"
+                        style={{ minWidth: 26, minHeight: 28, padding: 0 }}
+                        onClick={onNextTrack}
+                        title="Próxima faixa"
+                        aria-label="Próxima faixa"
+                      >
+                        <SkipForward size={11} aria-hidden="true" />
                       </button>
                       <button
                         type="button"
@@ -729,7 +770,7 @@ export const ModeSelectHub: React.FC<ModeSelectHubProps> = ({
                           whiteSpace: 'nowrap',
                         }}
                       >
-                        {customMusicLabel ?? activePlaylist.title}
+                        {customMusicLabel ?? (currentTrack ? currentTrack.title : activePlaylist.title)}
                       </div>
                       <div
                         style={{
@@ -740,7 +781,9 @@ export const ModeSelectHub: React.FC<ModeSelectHubProps> = ({
                           whiteSpace: 'nowrap',
                         }}
                       >
-                        {customMusicLabel ? 'Link customizado no Deck' : `${activePlaylist.subtitle} · ${activePlaylist.bpm}`}
+                        {customMusicLabel
+                          ? 'Link YouTube customizado'
+                          : `${currentTrack ? currentTrack.artist : activePlaylist.title} · ${activePlaylist.title}`}
                       </div>
                     </div>
 

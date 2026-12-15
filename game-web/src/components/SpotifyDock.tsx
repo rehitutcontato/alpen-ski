@@ -7,30 +7,46 @@ import {
   Music,
   Pause,
   Play,
+  Shuffle,
+  SkipBack,
+  SkipForward,
+  Volume2,
   X,
 } from 'lucide-react';
 import {
   getPlaylistsByStyle,
-  parseSpotifyInput,
+  getYouTubePlaylistUrl,
+  ParsedYouTubeTarget,
+  parseYouTubeInput,
   SPOTIFY_STYLES,
   SpotifyPlaylistItem,
 } from '../data/spotifyCatalog';
-import { CustomSpotifyTarget, SpotifyPlayerState } from '../hooks/useSpotifyPlayer';
+import { YouTubePlayerState } from '../hooks/useYouTubePlayer';
 import { SpotifyStyleId } from '../types/game';
 
 interface SpotifyDockProps {
   open: boolean;
   activeStyle: SpotifyStyleId;
   activePlaylist: SpotifyPlaylistItem;
-  customTarget: CustomSpotifyTarget | null;
+  customTarget: ParsedYouTubeTarget | null;
+  musicVolume: number; // 0..1 audio.music slider value
   muted: boolean;
-  player: SpotifyPlayerState;
+  player: YouTubePlayerState;
   onSelectStyle: (style: SpotifyStyleId) => void;
   onSelectPlaylist: (playlist: SpotifyPlaylistItem) => void;
-  onLoadCustom: (target: CustomSpotifyTarget) => void;
+  onLoadCustom: (target: ParsedYouTubeTarget) => void;
   onClearCustom: () => void;
+  onChangeMusicVolume: (val: number) => void;
   onTogglePlay: () => void;
   onClose: () => void;
+}
+
+function formatClock(sec: number): string {
+  if (!Number.isFinite(sec) || sec <= 0) return '0:00';
+  const total = Math.floor(sec);
+  const mins = Math.floor(total / 60);
+  const secs = total % 60;
+  return `${mins}:${secs.toString().padStart(2, '0')}`;
 }
 
 export const SpotifyDock: React.FC<SpotifyDockProps> = ({
@@ -38,12 +54,14 @@ export const SpotifyDock: React.FC<SpotifyDockProps> = ({
   activeStyle,
   activePlaylist,
   customTarget,
+  musicVolume,
   muted,
   player,
   onSelectStyle,
   onSelectPlaylist,
   onLoadCustom,
   onClearCustom,
+  onChangeMusicVolume,
   onTogglePlay,
   onClose,
 }) => {
@@ -52,13 +70,12 @@ export const SpotifyDock: React.FC<SpotifyDockProps> = ({
   const [inputError, setInputError] = useState<string | null>(null);
 
   const stylePlaylists = getPlaylistsByStyle(activeStyle);
-  const pkceConfigured = Boolean(import.meta.env.VITE_SPOTIFY_CLIENT_ID);
 
   const handleLoadCustom = (e: React.FormEvent) => {
     e.preventDefault();
-    const parsed = parseSpotifyInput(customUrl);
+    const parsed = parseYouTubeInput(customUrl);
     if (!parsed) {
-      setInputError('Cole um link open.spotify.com ou URI spotify: válido.');
+      setInputError('Cole um link válido do YouTube ou YouTube Music (vídeo ou playlist).');
       return;
     }
     setInputError(null);
@@ -71,30 +88,46 @@ export const SpotifyDock: React.FC<SpotifyDockProps> = ({
     statusText = 'Mutado';
     statusTone = 'is-paused';
   } else if (player.isPlaying) {
-    statusText = 'Tocando';
+    statusText = 'Completo';
     statusTone = 'is-playing';
   } else if (player.status === 'blocked') {
     statusText = 'Toque p/ tocar';
     statusTone = 'is-blocked';
+  } else if (player.status === 'error') {
+    statusText = 'Indisponível';
+    statusTone = 'is-paused';
   } else if (player.status === 'paused') {
     statusText = 'Pausado';
     statusTone = 'is-paused';
-  } else if (player.status === 'fallback') {
-    statusText = 'Embed ativo';
-    statusTone = 'is-blocked';
   }
 
-  const activeTitle = customTarget ? customTarget.label : activePlaylist.title;
-  const openSpotifyHref = customTarget ? customTarget.openUrl : activePlaylist.openUrl;
+  const nowTitle = customTarget
+    ? customTarget.label
+    : (player.currentTrack?.title ?? activePlaylist.title);
+  const nowArtist = customTarget
+    ? 'YouTube Custom'
+    : (player.currentTrack?.artist ?? activePlaylist.subtitle);
+
+  const youtubePlaylistUrl = customTarget
+    ? customTarget.openUrl
+    : getYouTubePlaylistUrl(activePlaylist);
+
+  const progressPct =
+    player.durationSec > 0
+      ? Math.min(100, Math.max(0, (player.currentTimeSec / player.durationSec) * 100))
+      : 0;
+
   const isBackgroundEmbed = !open || minimized;
 
   return (
     <aside
       className={`spotify-dock ${open ? 'is-open alpen-panel' : 'is-background'} ${minimized ? 'is-minimized' : ''}`}
+      data-music-engine="youtube"
       data-music-state={muted ? 'muted' : player.status}
       data-music-style={activeStyle}
       data-music-playlist={activePlaylist.id}
-      aria-label="Spotify Sound Deck"
+      data-music-track-id={customTarget ? customTarget.id : (player.currentTrack?.videoId ?? '')}
+      aria-label="ALPEN Sound Deck"
       aria-hidden={!open}
     >
       {open && (
@@ -107,7 +140,7 @@ export const SpotifyDock: React.FC<SpotifyDockProps> = ({
               aria-hidden="true"
             />
             <span style={{ fontWeight: 600, fontSize: '0.84rem', whiteSpace: 'nowrap' }}>
-              Spotify Sound Deck
+              ALPEN Sound Deck
             </span>
             <span className={`spotify-status-pill ${statusTone}`}>{statusText}</span>
           </div>
@@ -134,7 +167,7 @@ export const SpotifyDock: React.FC<SpotifyDockProps> = ({
               style={{ minWidth: 32, minHeight: 32, padding: 0 }}
               onClick={() => setMinimized((m) => !m)}
               title={minimized ? 'Expandir' : 'Minimizar'}
-              aria-label={minimized ? 'Expandir Spotify' : 'Minimizar Spotify'}
+              aria-label={minimized ? 'Expandir player' : 'Minimizar player'}
             >
               {minimized ? (
                 <Maximize2 size={13} aria-hidden="true" />
@@ -148,7 +181,7 @@ export const SpotifyDock: React.FC<SpotifyDockProps> = ({
               style={{ minWidth: 32, minHeight: 32, padding: 0 }}
               onClick={onClose}
               title="Minimizar para segundo plano (música continua)"
-              aria-label="Fechar janela Spotify"
+              aria-label="Fechar janela de música"
             >
               <X size={13} aria-hidden="true" />
             </button>
@@ -168,9 +201,9 @@ export const SpotifyDock: React.FC<SpotifyDockProps> = ({
               whiteSpace: 'nowrap',
             }}
           >
-            {activeTitle}
+            {nowTitle}
           </span>
-          <span style={{ fontSize: '0.7rem', color: 'var(--ink-dim)', flexShrink: 0 }}>
+          <span className="tabular" style={{ fontSize: '0.7rem', color: 'var(--ink-dim)', flexShrink: 0 }}>
             {activePlaylist.bpm}
           </span>
         </div>
@@ -178,7 +211,113 @@ export const SpotifyDock: React.FC<SpotifyDockProps> = ({
 
       {open && !minimized && (
         <div className="spotify-dock__body custom-scroll">
-          {/* Style Tabs */}
+          {/* Now Playing & Queue Transport */}
+          <div className="soundtrack-now-playing">
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 8 }}>
+              <div style={{ minWidth: 0 }}>
+                <div
+                  style={{
+                    fontSize: '0.83rem',
+                    fontWeight: 600,
+                    color: 'var(--ink)',
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                    whiteSpace: 'nowrap',
+                  }}
+                >
+                  {nowTitle}
+                </div>
+                <div
+                  style={{
+                    fontSize: '0.71rem',
+                    color: 'var(--ink-muted)',
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                    whiteSpace: 'nowrap',
+                  }}
+                >
+                  {nowArtist}
+                </div>
+              </div>
+              <span className="tabular" style={{ fontSize: '0.7rem', color: 'var(--ink-dim)', flexShrink: 0 }}>
+                {formatClock(player.currentTimeSec)} /{' '}
+                {player.durationSec > 0
+                  ? formatClock(player.durationSec)
+                  : (player.currentTrack?.duration ?? '--:--')}
+              </span>
+            </div>
+
+            <div className="soundtrack-progress-track">
+              <div className="soundtrack-progress-fill" style={{ width: `${progressPct}%` }} />
+            </div>
+
+            <div className="soundtrack-transport">
+              <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                <button
+                  type="button"
+                  className="alpen-btn alpen-btn-icon"
+                  style={{ minWidth: 30, minHeight: 30, padding: 0 }}
+                  onClick={player.prevTrack}
+                  title="Faixa anterior"
+                  aria-label="Faixa anterior"
+                >
+                  <SkipBack size={13} aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  className="alpen-btn alpen-btn-primary alpen-btn-icon"
+                  style={{ minWidth: 32, minHeight: 30, padding: 0 }}
+                  data-music-ignore-unlock="true"
+                  onClick={onTogglePlay}
+                  title={player.isPlaying && !muted ? 'Pausar' : 'Tocar'}
+                  aria-label={player.isPlaying && !muted ? 'Pausar faixa' : 'Tocar faixa'}
+                >
+                  {player.isPlaying && !muted ? (
+                    <Pause size={13} aria-hidden="true" />
+                  ) : (
+                    <Play size={13} aria-hidden="true" />
+                  )}
+                </button>
+                <button
+                  type="button"
+                  className="alpen-btn alpen-btn-icon"
+                  style={{ minWidth: 30, minHeight: 30, padding: 0 }}
+                  onClick={player.nextTrack}
+                  title="Próxima faixa"
+                  aria-label="Próxima faixa"
+                >
+                  <SkipForward size={13} aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  className={`alpen-btn alpen-btn-icon ${player.shuffle ? 'alpen-btn-primary' : ''}`}
+                  style={{ minWidth: 30, minHeight: 30, padding: 0 }}
+                  onClick={player.toggleShuffle}
+                  title="Ordem aleatória"
+                  aria-label="Alternar ordem aleatória"
+                  aria-pressed={player.shuffle}
+                >
+                  <Shuffle size={12} aria-hidden="true" />
+                </button>
+              </div>
+
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 96, flex: '0 1 124px' }}>
+                <Volume2 size={13} color="var(--ink-muted)" aria-hidden="true" />
+                <input
+                  type="range"
+                  min={0}
+                  max={1}
+                  step={0.05}
+                  value={musicVolume}
+                  onChange={(e) => onChangeMusicVolume(Number(e.target.value))}
+                  className="alpen-range"
+                  aria-label="Volume da música"
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* 4 Musical Styles */}
           <div className="soundtrack-style-grid" role="tablist" aria-label="Estilos musicais">
             {SPOTIFY_STYLES.map((st) => {
               const selected = !customTarget && activeStyle === st.id;
@@ -197,60 +336,88 @@ export const SpotifyDock: React.FC<SpotifyDockProps> = ({
             })}
           </div>
 
-          {/* Playlists for active style */}
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
-            {stylePlaylists.map((pl) => {
-              const isCurrent = !customTarget && activePlaylist.id === pl.id;
-              return (
-                <button
-                  key={pl.id}
-                  type="button"
-                  className={`spotify-playlist-row ${isCurrent ? 'is-active' : ''}`}
-                  onClick={() => onSelectPlaylist(pl)}
-                >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
-                    <Play
-                      size={11}
-                      fill={isCurrent ? 'currentColor' : 'none'}
-                      style={{ flexShrink: 0, color: isCurrent ? 'var(--accent-ice)' : 'var(--ink-dim)' }}
-                      aria-hidden="true"
-                    />
-                    <div style={{ minWidth: 0, textAlign: 'left' }}>
+          {/* Playlists in active style */}
+          {stylePlaylists.length > 1 && (
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 5 }}>
+              {stylePlaylists.map((pl) => {
+                const isCurrent = !customTarget && activePlaylist.id === pl.id;
+                return (
+                  <button
+                    key={pl.id}
+                    type="button"
+                    className={`spotify-playlist-row ${isCurrent ? 'is-active' : ''}`}
+                    style={{ padding: '6px 8px', minHeight: 36 }}
+                    onClick={() => onSelectPlaylist(pl)}
+                  >
+                    <span
+                      style={{
+                        fontSize: '0.76rem',
+                        fontWeight: 600,
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                        whiteSpace: 'nowrap',
+                      }}
+                    >
+                      {pl.title}
+                    </span>
+                    <span className="tabular" style={{ fontSize: '0.66rem', color: 'var(--ink-dim)' }}>
+                      {pl.tracks.length}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          {/* Clickable Full-Track Queue */}
+          {!customTarget && (
+            <div className="soundtrack-tracklist custom-scroll" role="list" aria-label="Faixas da playlist">
+              {activePlaylist.tracks.map((tr, idx) => {
+                const current = idx === player.trackIndex;
+                return (
+                  <button
+                    key={`${tr.videoId}-${idx}`}
+                    type="button"
+                    role="listitem"
+                    className={`soundtrack-track-row ${current ? 'is-active' : ''}`}
+                    onClick={() => player.selectTrack(idx)}
+                  >
+                    <span className="tabular" style={{ width: 16, fontSize: '0.68rem', color: 'var(--ink-dim)', flexShrink: 0 }}>
+                      {idx + 1}
+                    </span>
+                    <div style={{ minWidth: 0, flex: 1, textAlign: 'left' }}>
                       <div
                         style={{
-                          fontSize: '0.79rem',
-                          fontWeight: 600,
-                          color: 'var(--ink)',
+                          fontSize: '0.76rem',
+                          fontWeight: current ? 600 : 500,
+                          color: current ? 'var(--accent-ice)' : 'var(--ink)',
                           overflow: 'hidden',
                           textOverflow: 'ellipsis',
                           whiteSpace: 'nowrap',
                         }}
                       >
-                        {pl.title}
+                        {tr.title}
                       </div>
                       <div
                         style={{
-                          fontSize: '0.7rem',
+                          fontSize: '0.68rem',
                           color: 'var(--ink-muted)',
                           overflow: 'hidden',
                           textOverflow: 'ellipsis',
                           whiteSpace: 'nowrap',
                         }}
                       >
-                        {pl.subtitle}
+                        {tr.artist}
                       </div>
                     </div>
-                  </div>
-                  <span
-                    className="tabular"
-                    style={{ fontSize: '0.7rem', color: 'var(--ink-dim)', flexShrink: 0 }}
-                  >
-                    {pl.bpm}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
+                    <span className="tabular" style={{ fontSize: '0.68rem', color: 'var(--ink-dim)', flexShrink: 0 }}>
+                      {tr.duration}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
 
           {customTarget && (
             <div
@@ -279,11 +446,11 @@ export const SpotifyDock: React.FC<SpotifyDockProps> = ({
             </div>
           )}
 
-          {/* Custom link / URI loader */}
+          {/* Custom YouTube URL input */}
           <form onSubmit={handleLoadCustom} style={{ display: 'flex', gap: 6 }}>
             <input
               className="alpen-input alpen-input--compact"
-              placeholder="Cole link ou URI Spotify..."
+              placeholder="Cole link de vídeo ou playlist YouTube..."
               value={customUrl}
               onChange={(e) => {
                 setCustomUrl(e.target.value);
@@ -294,7 +461,7 @@ export const SpotifyDock: React.FC<SpotifyDockProps> = ({
               type="submit"
               className="alpen-btn alpen-btn-icon"
               style={{ minHeight: 34, minWidth: 36 }}
-              aria-label="Carregar faixa ou playlist"
+              aria-label="Carregar vídeo ou playlist YouTube"
             >
               <Music size={13} aria-hidden="true" />
             </button>
@@ -308,20 +475,9 @@ export const SpotifyDock: React.FC<SpotifyDockProps> = ({
         </div>
       )}
 
-      {/* Permanent Embed Shell — NEVER unmounted so audio plays uninterrupted across close/minimize/run */}
+      {/* Permanent YouTube Embed Host — NEVER unmounted so full tracks play seamlessly */}
       <div className={`spotify-embed-shell ${isBackgroundEmbed ? 'is-bg-audio' : ''}`}>
-        {player.apiFallback ? (
-          <iframe
-            title="Spotify Sound Deck"
-            src={player.fallbackEmbedUrl}
-            width="100%"
-            height="152"
-            style={{ border: 0, display: 'block' }}
-            allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture"
-          />
-        ) : (
-          <div ref={player.embedHostRef} className="spotify-embed-host" />
-        )}
+        <div ref={player.embedHostRef} className="spotify-embed-host" />
       </div>
 
       {open && !minimized && (
@@ -332,17 +488,13 @@ export const SpotifyDock: React.FC<SpotifyDockProps> = ({
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
-            gap: 6,
+            gap: 8,
             paddingTop: 2,
+            flexWrap: 'wrap',
           }}
         >
-          <span>
-            {pkceConfigured
-              ? 'OAuth PKCE · áudio contínuo'
-              : 'Som contínuo mesmo com deck fechado'}
-          </span>
           <a
-            href={openSpotifyHref}
+            href={youtubePlaylistUrl}
             target="_blank"
             rel="noreferrer"
             style={{
@@ -351,10 +503,24 @@ export const SpotifyDock: React.FC<SpotifyDockProps> = ({
               alignItems: 'center',
               gap: 3,
               textDecoration: 'none',
-              flexShrink: 0,
             }}
           >
-            <span>Abrir Spotify</span>
+            <span>Abrir playlist no YouTube</span>
+            <ExternalLink size={10} aria-hidden="true" />
+          </a>
+          <a
+            href={activePlaylist.openUrl}
+            target="_blank"
+            rel="noreferrer"
+            style={{
+              color: 'var(--ink-muted)',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 3,
+              textDecoration: 'none',
+            }}
+          >
+            <span>Abrir no Spotify</span>
             <ExternalLink size={10} aria-hidden="true" />
           </a>
         </div>

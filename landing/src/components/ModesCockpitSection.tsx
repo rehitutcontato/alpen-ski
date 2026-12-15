@@ -57,17 +57,18 @@ export function ModesCockpitSection({
                 <div className="mb-4 flex items-center justify-between gap-3">
                   <div className="flex items-center gap-2 text-[var(--text-sm)] text-[var(--ink-muted)]">
                     <Music2 size={15} aria-hidden="true" />
-                    <span>Spotify House Deck</span>
+                    <span>ALPEN Sound Deck</span>
                   </div>
                   <span className="tabular-nums text-[var(--text-sm)] text-[var(--ink)]">
                     {activeTrack.bpm} BPM
                   </span>
                 </div>
 
-                <h3 className="cell-title">Trilha House, Funk & Hoodtrap no cockpit</h3>
+                <h3 className="cell-title">Músicas completas em House, Funk & Hoodtrap</h3>
                 <p className="cell-copy">
-                  Inicia automaticamente em Deep House ao abrir o jogo. Escolha o
-                  estilo que combina com a sua linha e alterne sem cortar a descida.
+                  Playlists espelhadas direto no YouTube IFrame API tocando faixas
+                  completas sem corte de 30s desde a abertura, com volume dedicado
+                  e atalho para abrir suas listas no Spotify.
                 </p>
 
                 <div className="mt-5 flex flex-col gap-2">

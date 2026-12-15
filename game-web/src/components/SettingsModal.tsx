@@ -226,6 +226,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
               {[
                 { key: 'master' as const, label: 'Volume geral' },
+                { key: 'music' as const, label: 'Trilha sonora (YouTube · Música Completa)' },
                 { key: 'sfx' as const, label: 'Efeitos na neve (carve, spray e grind)' },
                 { key: 'ambience' as const, label: 'Ambiência alpina (teleférico e vento)' },
               ].map((row) => (

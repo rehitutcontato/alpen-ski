@@ -2219,13 +2219,13 @@ button {
   overflow: hidden;
   background-color: #0a0a0a;
   border: 1px solid var(--border);
-  min-height: 152px;
+  min-height: 158px;
   flex-shrink: 0;
 }
 
 .spotify-embed-host {
   width: 100%;
-  min-height: 152px;
+  min-height: 158px;
 }
 
 .spotify-embed-host iframe {
@@ -2238,12 +2238,82 @@ button {
   position: fixed;
   left: 0;
   bottom: 0;
-  width: min(300px, 100vw);
-  height: 152px;
+  width: min(280px, 100vw);
+  height: 200px;
   opacity: 0.001;
   pointer-events: none;
   z-index: -1;
   border: 0;
+}
+
+.soundtrack-now-playing {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background-color: var(--bg);
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.soundtrack-progress-track {
+  height: 2px;
+  width: 100%;
+  background-color: #242424;
+  overflow: hidden;
+  border-radius: 1px;
+}
+
+.soundtrack-progress-fill {
+  height: 100%;
+  background-color: var(--accent-ice);
+  transition: width 350ms linear;
+}
+
+.soundtrack-transport {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 2px;
+}
+
+.soundtrack-tracklist {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  max-height: 136px;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  touch-action: pan-y;
+  padding-right: 2px;
+}
+
+.soundtrack-track-row {
+  appearance: none;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 8px;
+  min-height: 36px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background-color: var(--bg);
+  color: var(--ink);
+  transition:
+    border-color 140ms var(--ease-out-expo),
+    background-color 140ms var(--ease-out-expo);
+}
+
+.soundtrack-track-row:hover {
+  border-color: var(--border-hover);
+  background-color: var(--bg-surface);
+}
+
+.soundtrack-track-row.is-active {
+  border-color: var(--accent-ice-border);
+  background-color: #161c21;
 }
 
 @media (max-width: 480px) {

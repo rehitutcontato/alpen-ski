@@ -12,11 +12,12 @@ import { getApparelById, getEquipmentById } from './data/catalog';
 import {
   getSpotifyPlaylistById,
   getSpotifyStyleMeta,
+  ParsedYouTubeTarget,
   SpotifyPlaylistItem,
 } from './data/spotifyCatalog';
 import { AlpenEngine } from './engine/AlpenEngine';
 import { AudioEngine } from './engine/AudioEngine';
-import { CustomSpotifyTarget, useSpotifyPlayer } from './hooks/useSpotifyPlayer';
+import { useYouTubePlayer } from './hooks/useYouTubePlayer';
 import {
   applyHonorAward,
   clearSession,
@@ -99,7 +100,7 @@ export const App: React.FC = () => {
   const [armoryOpen, setArmoryOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [spotifyOpen, setSpotifyOpen] = useState(false);
-  const [customSpotify, setCustomSpotify] = useState<CustomSpotifyTarget | null>(null);
+  const [customSpotify, setCustomSpotify] = useState<ParsedYouTubeTarget | null>(null);
   const [iosGuideOpen, setIosGuideOpen] = useState(false);
   const [iosBannerDismissed, setIosBannerDismissed] = useState(() => {
     try {
@@ -122,9 +123,10 @@ export const App: React.FC = () => {
     return window.matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 0;
   });
 
-  const spotifyPlayer = useSpotifyPlayer({
+  const spotifyPlayer = useYouTubePlayer({
     playlistId: session.preferredPlaylistId,
     customTarget: customSpotify,
+    volume: session.audio.master * session.audio.music,
     muted: session.audio.muted,
   });
 
@@ -602,6 +604,7 @@ export const App: React.FC = () => {
             iosInstallBanner={iosInstallBanner}
             musicPlaying={spotifyPlayer.isPlaying}
             musicStatus={spotifyPlayer.status}
+            currentTrack={spotifyPlayer.currentTrack}
             customMusicLabel={customSpotify?.label ?? null}
             onUpdatePlayerName={(name) =>
               updateAndSave((prev) => ({ ...prev, playerName: name }))
@@ -619,6 +622,8 @@ export const App: React.FC = () => {
             onSelectMusicStyle={handleSelectMusicStyle}
             onSelectPlaylist={handleSelectPlaylist}
             onToggleMusicPlay={handleToggleMusicPlay}
+            onPrevTrack={spotifyPlayer.prevTrack}
+            onNextTrack={spotifyPlayer.nextTrack}
             onOpenSpotifyDeck={() => setSpotifyOpen(true)}
             onStartRun={handleStartRun}
             onOpenArmory={() => setArmoryOpen(true)}
@@ -644,10 +649,16 @@ export const App: React.FC = () => {
             newlyUnlocked={newlyUnlocked}
             activeMusicStyle={session.preferredMusicStyle}
             activeMusicStyleLabel={customSpotify ? 'Custom' : activeStyleMeta.shortLabel}
-            activePlaylistTitle={customSpotify ? customSpotify.label : activePlaylist.title}
+            activePlaylistTitle={
+              customSpotify
+                ? customSpotify.label
+                : (spotifyPlayer.currentTrack?.title ?? activePlaylist.title)
+            }
             musicPlaying={spotifyPlayer.isPlaying}
             onSelectMusicStyle={handleSelectMusicStyle}
             onToggleMusicPlay={handleToggleMusicPlay}
+            onPrevTrack={spotifyPlayer.prevTrack}
+            onNextTrack={spotifyPlayer.nextTrack}
             onOpenSpotifyDeck={() => setSpotifyOpen((v) => !v)}
             onTogglePause={handleTogglePause}
             onToggleCamera={handleToggleCamera}
@@ -692,6 +703,7 @@ export const App: React.FC = () => {
         activeStyle={session.preferredMusicStyle}
         activePlaylist={activePlaylist}
         customTarget={customSpotify}
+        musicVolume={session.audio.music}
         muted={session.audio.muted}
         player={spotifyPlayer}
         onSelectStyle={handleSelectMusicStyle}
@@ -706,6 +718,12 @@ export const App: React.FC = () => {
           }
         }}
         onClearCustom={() => setCustomSpotify(null)}
+        onChangeMusicVolume={(val) =>
+          updateAndSave((prev) => ({
+            ...prev,
+            audio: { ...prev.audio, music: val, muted: val > 0 ? false : prev.audio.muted },
+          }))
+        }
         onTogglePlay={handleToggleMusicPlay}
         onClose={() => setSpotifyOpen(false)}
       />

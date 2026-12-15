@@ -55,6 +55,7 @@ function serveFile(req, res, filePath) {
     'Content-Type': contentType,
     'Accept-Ranges': 'bytes',
     'Cache-Control': 'no-cache',
+    'Referrer-Policy': 'strict-origin-when-cross-origin',
   };
 
   if (path.extname(filePath).toLowerCase() === '.exe' || path.extname(filePath).toLowerCase() === '.zip') {

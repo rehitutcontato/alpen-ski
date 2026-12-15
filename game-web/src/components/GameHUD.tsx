@@ -12,6 +12,8 @@ import {
   Pause,
   Play,
   RotateCcw,
+  SkipBack,
+  SkipForward,
   Sliders,
   Sparkles,
   Trophy,
@@ -42,6 +44,8 @@ interface GameHUDProps {
   musicPlaying: boolean;
   onSelectMusicStyle: (style: SpotifyStyleId) => void;
   onToggleMusicPlay: () => void;
+  onPrevTrack: () => void;
+  onNextTrack: () => void;
   onOpenSpotifyDeck: () => void;
   onTogglePause: () => void;
   onToggleCamera: () => void;
@@ -72,6 +76,8 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(
     musicPlaying,
     onSelectMusicStyle,
     onToggleMusicPlay,
+    onPrevTrack,
+    onNextTrack,
     onOpenSpotifyDeck,
     onTogglePause,
     onToggleCamera,
@@ -525,6 +531,16 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(
                       <button
                         type="button"
                         className="alpen-btn alpen-btn-icon"
+                        style={{ minWidth: 28, minHeight: 30, padding: 0 }}
+                        onClick={onPrevTrack}
+                        title="Faixa anterior"
+                        aria-label="Faixa anterior"
+                      >
+                        <SkipBack size={12} aria-hidden="true" />
+                      </button>
+                      <button
+                        type="button"
+                        className="alpen-btn alpen-btn-icon"
                         style={{ minWidth: 30, minHeight: 30, padding: 0 }}
                         data-music-ignore-unlock="true"
                         onClick={onToggleMusicPlay}
@@ -536,6 +552,16 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(
                         ) : (
                           <Play size={12} aria-hidden="true" />
                         )}
+                      </button>
+                      <button
+                        type="button"
+                        className="alpen-btn alpen-btn-icon"
+                        style={{ minWidth: 28, minHeight: 30, padding: 0 }}
+                        onClick={onNextTrack}
+                        title="Próxima faixa"
+                        aria-label="Próxima faixa"
+                      >
+                        <SkipForward size={12} aria-hidden="true" />
                       </button>
                       <button
                         type="button"

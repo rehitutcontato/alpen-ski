@@ -28,6 +28,7 @@ export class AudioEngine {
   private initialized = false;
   private settings: AudioSettings = {
     master: 0.85,
+    music: 0.7,
     sfx: 0.9,
     ambience: 0.65,
     muted: false,

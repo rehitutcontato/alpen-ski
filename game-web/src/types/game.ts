@@ -84,6 +84,7 @@ export interface GraphicsSettings {
 
 export interface AudioSettings {
   master: number;
+  music: number;
   sfx: number;
   ambience: number;
   muted: boolean;

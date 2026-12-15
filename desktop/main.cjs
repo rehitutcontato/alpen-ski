@@ -1,6 +1,6 @@
 const fs = require('node:fs');
 const path = require('node:path');
-const { app, BrowserWindow, ipcMain, Menu, shell } = require('electron');
+const { app, BrowserWindow, ipcMain, Menu, session, shell } = require('electron');
 
 // Keep hardware WebGL acceleration active across Windows GPU drivers
 app.commandLine.appendSwitch('ignore-gpu-blocklist');
@@ -84,6 +84,17 @@ if (!gotLock) {
   });
 
   app.whenReady().then(() => {
+    session.defaultSession.webRequest.onBeforeSendHeaders(
+      { urls: ['https://*.youtube.com/*', 'https://*.youtube-nocookie.com/*'] },
+      (details, callback) => {
+        const headers = { ...details.requestHeaders };
+        if (!headers.Referer) {
+          headers.Referer = 'https://alpen-ski.vercel.app/';
+        }
+        callback({ requestHeaders: headers });
+      }
+    );
+
     ipcMain.handle('alpen:toggle-fullscreen', () => {
       if (!mainWindow || mainWindow.isDestroyed()) return false;
       const next = !mainWindow.isFullScreen();

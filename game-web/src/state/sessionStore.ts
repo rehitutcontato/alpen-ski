@@ -38,6 +38,7 @@ export function createInitialSession(): SessionState {
     },
     audio: {
       master: 0.85,
+      music: 0.7,
       sfx: 0.9,
       ambience: 0.65,
       muted: false,
@@ -93,7 +94,14 @@ export function loadSession(): SessionState {
         preset: validPreset,
         dynamicResolution: parsed.graphics?.dynamicResolution ?? true,
       },
-      audio: { ...base.audio, ...(parsed.audio ?? {}) },
+      audio: {
+        ...base.audio,
+        ...(parsed.audio ?? {}),
+        music:
+          typeof parsed.audio?.music === 'number'
+            ? parsed.audio.music
+            : base.audio.music,
+      },
       unlockedEquipmentIds:
         Array.isArray(parsed.unlockedEquipmentIds) && parsed.unlockedEquipmentIds.length > 0
           ? parsed.unlockedEquipmentIds

@@ -31,7 +31,7 @@ Para garantir **músicas completas (sem corte de 30s)** desde a abertura do jogo
 ### 2.2 Catálogo Espelho Multi-Estilo (`spotifyCatalog.ts`)
 - **Deep House (padrão):** *Kerri Chandler Radio* (`15` faixas completas)
 - **House:** *Startup Founder* (`15` faixas) & *Housewerk* (`10` faixas)
-- **Funk:** *Party Funk Radio* (`15` faixas)
+- **Funk:** *Party Funk Radio* (`16` faixas, incluindo *Super Funk* — Young Madz, CPski)
 - **Hoodtrap:** *LARP MIX* (`15` faixas) & *addiction - Slowed Radio* (`15` faixas)
 - Aceita qualquer link de vídeo ou playlist do YouTube / YouTube Music (`parseYouTubeInput`), mantém deep-link `?style=` vindo da Landing Page e fornece atalhos de exportação 1-clique para **"Abrir playlist no YouTube"** e **"Abrir no Spotify"**.
 

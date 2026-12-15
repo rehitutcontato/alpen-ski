@@ -170,6 +170,7 @@ export const SPOTIFY_PLAYLISTS: SpotifyPlaylistItem[] = [
       'https://open.spotify.com/embed/playlist/37i9dQZF1E8L11cxdoptDe?utm_source=generator&theme=0',
     tracks: [
       { videoId: 'xBPV6OIYhP4', title: 'Party Funk', artist: 'Young Madz, MC Zudo Boladão', duration: '2:14' },
+      { videoId: 'm_lX0NCr8K8', title: 'Super Funk', artist: 'Young Madz, CPski', duration: '2:13' },
       { videoId: 'ukoevBZOo2I', title: 'BULLET FUNK', artist: 'MC Zudo Boladão, MC Gimenes, DJ Fenix', duration: '2:25' },
       { videoId: 'okPMPhsz2HE', title: 'RITMAÇÃO DO TREPA TREPA', artist: 'MC ZKW, Mc Staff, Young Madz', duration: '2:14' },
       { videoId: 'LVR2V5XFHz8', title: 'NOITE DE BOTADA', artist: 'Jeyke, Mc Staff, Young Madz', duration: '2:38' },

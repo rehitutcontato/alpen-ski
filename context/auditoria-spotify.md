@@ -29,7 +29,7 @@ Para reproduzir **músicas completas (2 a 8 minutos por faixa)** automaticamente
 
 ---
 
-## 3. Catálogo Espelho Verificado (4 Estilos · 6 Playlists · 85 Entradas / 82 IDs Únicos)
+## 3. Catálogo Espelho Verificado (4 Estilos · 6 Playlists · 86 Entradas / 83 IDs Únicos)
 
 Todos os `videoId` em [spotifyCatalog.ts](file:///home/antigravity/rehitutcontato/alpen-ski/game-web/src/data/spotifyCatalog.ts) foram espelhados a partir das faixas reais das 5 playlists enviadas (+ *Housewerk*) e validados via YouTube `/oembed` (HTTP 200 OK):
 
@@ -38,7 +38,7 @@ Todos os `videoId` em [spotifyCatalog.ts](file:///home/antigravity/rehitutcontat
 | **`deep-house` (Padrão)** | **Kerri Chandler Radio** | Spotify | `37i9dQZF1E4nY78Cm6jkkf` | 15 faixas (`3:31`–`8:09`) |
 | **`house`** | **Startup Founder** | Felipe Xavier | `28imzvy6NnvSXpQo3MLCo2` | 15 faixas (`1:21`–`5:03`) |
 | **`house`** | **Housewerk** | Spotify | `37i9dQZF1DXa8NOEUWPn9W` | 10 faixas (`2:55`–`6:20`) |
-| **`funk`** | **Party Funk Radio** | Spotify | `37i9dQZF1E8L11cxdoptDe` | 15 faixas (`1:47`–`5:21`) |
+| **`funk`** | **Party Funk Radio** | Spotify | `37i9dQZF1E8L11cxdoptDe` | 16 faixas (`1:47`–`5:21`, incl. *Super Funk*) |
 | **`hoodtrap`** | **LARP MIX** | Jabussy | `5AXBZqcu0HJeWRi6lFNm8Y` | 15 faixas (`1:45`–`4:54`) |
 | **`hoodtrap`** | **addiction - Slowed Radio** | Spotify | `37i9dQZF1E8N5QCQcI1HGW` | 15 faixas (`2:13`–`5:22`) |
 
@@ -51,7 +51,7 @@ Além do player integrado, o Deck oferece links diretos para **"Abrir playlist n
 | Verificação | Escopo | Resultado |
 | :--- | :--- | :---: |
 | **Build de Produção (`npm run build`)** | `tsc -b && vite build` em `landing/` e `game-web/`, 0 erros | **PASS** |
-| **Integridade do Catálogo (`/oembed`)** | Todos os `82` IDs únicos (`85` faixas nas 6 playlists) validados via HTTP 200 OK | **PASS (82/82)** |
+| **Integridade do Catálogo (`/oembed`)** | Todos os `83` IDs únicos (`86` faixas nas 6 playlists) validados via HTTP 200 OK | **PASS (83/83)** |
 | **Anti-Error 153 & Mount Persistente (`Chromium`)** | Header `Referrer-Policy: strict-origin-when-cross-origin`, `iframe#alpen-yt-player` (`playsinline=1`, `enablejsapi=1`), 0 Error 153 e mesmo nó DOM mantido em corrida 3D/minimizar/fechar | **PASS** |
 | **Estilos, Fila & Mixer (`Chromium 1440×900`)** | Troca entre `Deep House`, `House` (`Startup Founder` / `Housewerk`), `Funk`, `Hoodtrap` (`LARP MIX` / `Slowed`), clique na tracklist (15 itens), `Next`/`Prev`/`Shuffle`, link customizado YouTube e slider `audio.music` no `SettingsModal` | **PASS** |
 | **Landing Deep-Link & WebKit iOS (`390×844` → `844×320`)** | Deep-link `/play/?style=hoodtrap`, input `>= 16px`, `0px` overflow, 5 alvos táteis `>= 44px` (`0` sobreposições) e abertura limpa do Deck na pausa | **PASS** |

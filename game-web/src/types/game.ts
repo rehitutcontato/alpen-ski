@@ -12,7 +12,42 @@ export type SpotifyStyleId = 'deep-house' | 'house' | 'funk' | 'hoodtrap';
 
 export type GraphicsPreset = 'ultra4k' | 'ultra' | 'alto' | 'medio' | 'baixo' | 'potato';
 
-export type EquipmentCategory = 'ski' | 'snowboard' | 'splitboard' | 'hover';
+export type EquipmentCategory =
+  | 'ski'
+  | 'snowboard'
+  | 'splitboard'
+  | 'hover'
+  | 'jetboard'
+  | 'skates'
+  | 'snowskate'
+  | 'monoski'
+  | 'sawboard'
+  | 'rollerjet';
+
+export type GearAbilityId =
+  | 'perfect-balance'
+  | 'afterburner'
+  | 'quick-zigzag'
+  | 'plasma-cut'
+  | 'aerial-flip'
+  | 'snow-tank'
+  | 'levitation'
+  | 'wind-wings'
+  | 'absolute-traction'
+  | 'lateral-dash';
+
+export interface GearRatings {
+  speed: number; // 0-10
+  handling: number; // 0-10
+  stability: number; // 0-10
+  jump: number; // 0-10
+}
+
+export interface GearAbility {
+  id: GearAbilityId;
+  name: string;
+  text: string;
+}
 
 export type MissionId = 'M1' | 'M2' | 'M3' | 'M4' | 'M5' | 'M6';
 
@@ -37,7 +72,10 @@ export interface EquipmentItem {
   category: EquipmentCategory;
   tierLabel: string;
   honorThreshold: number;
-  modelFile: 'ski-carve.glb' | 'snowboard.glb' | 'splitboard.glb' | 'hoverboard.glb';
+  modelFile: import('../engine/ModelLoader').KnownModelName; // .glb em public/models (ver assets-3d/)
+  ratings?: GearRatings; // equipamentos Originals (1-10)
+  ability?: GearAbility;
+  visualFx?: 'jets' | 'steam' | 'hover-glow' | 'saw-edges' | 'boosters' | 'none';
   accentColor: string;
   description: string;
   stats: EquipmentStats;

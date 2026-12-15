@@ -168,17 +168,19 @@ function createProceduralFallback(name: KnownModelName): THREE.Group {
   });
 
   switch (name) {
-    case 'ski-carve.glb': {
+    case 'ski-carve.glb':
+    case 'jump-skis.glb': {
+      const len = name === 'jump-skis.glb' ? 1.95 : 1.72;
       const names = ['left', 'right'] as const;
       [-0.14, 0.14].forEach((side, idx) => {
         const suffix = names[idx];
-        const ski = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.02, 1.72), darkMat);
+        const ski = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.02, len), darkMat);
         ski.name = `ski_${suffix}_body`;
         ski.position.set(side, 0.015, 0);
-        const edge = new THREE.Mesh(new THREE.BoxGeometry(0.106, 0.01, 1.7), metalMat);
+        const edge = new THREE.Mesh(new THREE.BoxGeometry(0.106, 0.01, len - 0.02), metalMat);
         edge.name = `edge_${suffix}`;
         edge.position.set(side, 0.01, 0);
-        const accent = new THREE.Mesh(new THREE.BoxGeometry(0.028, 0.008, 1.15), accentMat.clone());
+        const accent = new THREE.Mesh(new THREE.BoxGeometry(0.028, 0.008, len * 0.68), accentMat.clone());
         accent.name = `accent_${suffix}`;
         accent.position.set(side, 0.026, 0);
         const binding = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.05, 0.26), metalMat);
@@ -189,22 +191,74 @@ function createProceduralFallback(name: KnownModelName): THREE.Group {
       break;
     }
     case 'snowboard.glb':
-    case 'splitboard.glb': {
-      const board = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.024, 1.58), darkMat);
+    case 'splitboard.glb':
+    case 'twin-jet.glb':
+    case 'saw-board.glb':
+    case 'monoski.glb':
+    case 'snowskate.glb': {
+      const isShort = name === 'snowskate.glb';
+      const isWide = name === 'monoski.glb';
+      const boardW = isWide ? 0.38 : 0.28;
+      const boardL = isShort ? 0.92 : isWide ? 1.78 : 1.58;
+      const board = new THREE.Mesh(new THREE.BoxGeometry(boardW, 0.024, boardL), darkMat);
       board.name = name === 'splitboard.glb' ? 'split_left' : 'board_deck';
       board.position.y = 0.015;
-      const edge = new THREE.Mesh(new THREE.BoxGeometry(0.29, 0.01, 1.56), metalMat);
+      const edge = new THREE.Mesh(new THREE.BoxGeometry(boardW + 0.014, 0.01, boardL - 0.02), metalMat);
       edge.name = 'board_edge';
       edge.position.y = 0.012;
-      const inlay = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.006, 1.05), accentMat.clone());
+      const inlay = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.006, boardL * 0.66), accentMat.clone());
       inlay.name = name === 'splitboard.glb' ? 'clips' : 'board_inlay';
       inlay.position.y = 0.028;
       g.add(board, edge, inlay);
-      for (const zOff of [-0.26, 0.26]) {
-        const bind = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.055, 0.16), metalMat);
-        bind.name = zOff < 0 ? 'binding_front' : 'binding_rear';
-        bind.position.set(0, 0.042, zOff);
-        g.add(bind);
+      if (!isShort) {
+        const bindPositions = isWide ? [-0.09, 0.09] : [-0.26, 0.26];
+        bindPositions.forEach((off, idx) => {
+          const bind = new THREE.Mesh(
+            new THREE.BoxGeometry(isWide ? 0.12 : 0.22, 0.055, 0.16),
+            metalMat
+          );
+          bind.name = idx === 0 ? 'binding_front' : 'binding_rear';
+          bind.position.set(isWide ? off : 0, 0.042, isWide ? 0 : off);
+          g.add(bind);
+        });
+      }
+      if (name === 'twin-jet.glb') {
+        const hotMat = new THREE.MeshStandardMaterial({
+          color: 0xfb923c,
+          emissive: 0xf97316,
+          emissiveIntensity: 1.6,
+          roughness: 0.25,
+        });
+        for (const sx of [-0.085, 0.085]) {
+          const pod = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.32, 12), metalMat);
+          pod.rotation.x = Math.PI / 2;
+          pod.position.set(sx, 0.082, 0.56);
+          const nozzle = new THREE.Mesh(new THREE.ConeGeometry(0.048, 0.09, 12), hotMat);
+          nozzle.rotation.x = Math.PI / 2;
+          nozzle.position.set(sx, 0.082, 0.74);
+          g.add(pod, nozzle);
+        }
+      }
+      break;
+    }
+    case 'ice-skates.glb':
+    case 'roller-jet.glb': {
+      const isRoller = name === 'roller-jet.glb';
+      for (const sx of [-0.08, 0.08]) {
+        const boot = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.22, 0.28), darkMat);
+        boot.position.set(sx, 0.17, 0);
+        const runner = new THREE.Mesh(
+          new THREE.BoxGeometry(isRoller ? 0.065 : 0.01, isRoller ? 0.018 : 0.035, isRoller ? 0.5 : 0.38),
+          isRoller ? accentMat.clone() : metalMat
+        );
+        runner.position.set(sx, 0.03, 0);
+        g.add(boot, runner);
+        if (isRoller) {
+          const thr = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 0.11, 10), metalMat);
+          thr.rotation.x = Math.PI / 2;
+          thr.position.set(sx, 0.14, 0.21);
+          g.add(thr);
+        }
       }
       break;
     }

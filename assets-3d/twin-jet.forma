@@ -1,24 +1,47 @@
-# ALPEN Twin-Jet - Snowboard a jato com 2 turbinas traseiras e entradas de ar
+# ALPEN Twin-Jet - Snowboard a jato com bindings completos, 2 turbinas traseiras e entradas de ar
 deck = sweep(
-  [(-0.14, -0.009), (0.14, -0.009), (0.13, 0.009), (-0.13, 0.009)],
-  [(0,-0.80,0.07),(0,-0.70,0.024),(0,-0.45,0.010),(0,0,0.016),(0,0.45,0.010),(0,0.70,0.024),(0,0.80,0.07)]
-) | mat("jet_graphite", color=(0.07, 0.08, 0.10), metallic=0.5, roughness=0.3)
+  [(-0.14, -0.009), (0.14, -0.009), (0.132, 0.009), (-0.132, 0.009)],
+  [(0,-0.80,0.072),(0,-0.70,0.024),(0,-0.45,0.010),(0,0,0.016),(0,0.45,0.010),(0,0.70,0.024),(0,0.80,0.072)]
+) | mat("jet_graphite", color=(0.08, 0.09, 0.11), metallic=0.35, roughness=0.32)
 
-stripe = box(0.05, 1.1, 0.005, at=(0, 0.05, 0.026)) | mat("jet_orange", color=(1.0, 0.45, 0.1), metallic=0.4, roughness=0.3, emissive=(1.0, 0.4, 0.05), emissive_strength=0.6)
+board_edge = sweep(
+  [(-0.144, -0.010), (0.144, -0.010), (0.144, -0.004), (-0.144, -0.004)],
+  [(0,-0.74,0.036),(0,-0.45,0.010),(0,0,0.016),(0,0.45,0.010),(0,0.74,0.036)]
+) | mat("steel_edge", color=(0.82, 0.86, 0.92), metallic=0.95, roughness=0.16)
 
-intakes = box(0.07, 0.10, 0.03, at=(-0.07, 0.42, -0.02)) | add(box(0.07, 0.10, 0.03), at=(0.07, 0.42, -0.02))
-  | mat("intake_dark", color=(0.03, 0.03, 0.04), metallic=0.7, roughness=0.4)
+stripe = box(0.055, 1.12, 0.006, at=(0, 0.06, 0.024))
+  | add(box(0.18, 0.04, 0.005), at=(0, 0.54, 0.019))
+  | mat("jet_orange", color=(0.98, 0.44, 0.10), metallic=0.35, roughness=0.28, emissive=(0.95, 0.36, 0.05), emissive_strength=0.45)
 
-pods = cyl(0.058, 0.34, axis=y, at=(-0.1, -0.52, 0.12)) | add(cyl(0.058, 0.34, axis=y), at=(0.1, -0.52, 0.12))
-  | mat("turbine_steel", color=(0.72, 0.75, 0.80), metallic=0.95, roughness=0.2)
+# Bindings completos (base, highback e strap) sobre o deck
+_base = box(0.115, 0.22, 0.018, z0=0) | bevel(vertical, 0.014, segs=2)
+_highback = box(0.105, 0.024, 0.145, at=(0, -0.102, 0.076)) | rot(10, 0, 0) | bevel(top_rim, 0.006, segs=2)
+_strap = arc_tube(center=(0, 0.025, 0.048), rx=0.064, rz=0.044, start=-10, end=190, r=0.014)
+_bind = _base | add(_highback) | add(_strap)
 
-nozzles = cone(0.062, 0.04, 0.10) | rot(90, 0, 0) | move(-0.1, -0.74, 0.12)
-  | add(cone(0.062, 0.04, 0.10) | rot(90, 0, 0) | move(0.1, -0.74, 0.12))
-  | mat("nozzle_hot", color=(1.0, 0.5, 0.15), metallic=0.6, roughness=0.3, emissive=(1.0, 0.45, 0.1), emissive_strength=3.0)
+binding_front = _bind | rot(0, 0, 15) | move(0, 0.24, 0.021)
+  | mat("anodized_alu", color=(0.18, 0.22, 0.28), metallic=0.82, roughness=0.28)
+binding_rear = _bind | rot(0, 0, -10) | move(0, -0.14, 0.021)
+  | mat("anodized_alu", color=(0.18, 0.22, 0.28), metallic=0.82, roughness=0.28)
 
-mounts = box(0.04, 0.2, 0.09, at=(-0.1, -0.52, 0.065)) | add(box(0.04, 0.2, 0.09), at=(0.1, -0.52, 0.065))
-  | add(box(0.3, 0.2, 0.012), at=(0, -0.52, 0.026))
-  | mat("mount_alu", color=(0.2, 0.22, 0.26), metallic=0.85, roughness=0.3)
+# Entradas de ar acopladas à base (penetram levemente no deck para zero vão)
+intakes = box(0.068, 0.14, 0.026, at=(-0.075, -0.36, -0.006))
+  | add(box(0.068, 0.14, 0.026), at=(0.075, -0.36, -0.006))
+  | mat("intake_dark", color=(0.04, 0.05, 0.06), metallic=0.72, roughness=0.38)
 
-pad_f = box(0.1, 0.2, 0.02, at=(0, 0.2, 0.03)) | bevel(vertical, 0.012, segs=2) | mat("pad", color=(0.1, 0.1, 0.12), metallic=0.3, roughness=0.5)
-pad_r = box(0.1, 0.2, 0.02, at=(0, -0.1, 0.03)) | bevel(vertical, 0.012, segs=2) | mat("pad", color=(0.1, 0.1, 0.12), metallic=0.3, roughness=0.5)
+# Ponte estrutural e suportes que fixam as duas turbinas ao deck
+mounts = box(0.24, 0.22, 0.016, at=(0, -0.56, 0.022))
+  | add(box(0.046, 0.20, 0.075), at=(-0.085, -0.56, 0.052))
+  | add(box(0.046, 0.20, 0.075), at=(0.085, -0.56, 0.052))
+  | mat("mount_alu", color=(0.24, 0.27, 0.32), metallic=0.88, roughness=0.28)
+
+# Turbinas duplas com anel frontal de admissão
+_pod = cyl(0.050, 0.30, axis=y) | add(cyl(0.055, 0.05, axis=y), at=(0, 0.14, 0))
+pods = _pod | move(-0.085, -0.56, 0.082)
+  | add(_pod, at=(0.085, -0.56, 0.082))
+  | mat("turbine_steel", color=(0.74, 0.77, 0.82), metallic=0.94, roughness=0.20)
+
+# Bocais traseiros de exaustão (orientados para -Y)
+nozzles = cone(0.052, 0.036, 0.095) | rot(90, 0, 0) | move(-0.085, -0.74, 0.082)
+  | add(cone(0.052, 0.036, 0.095) | rot(90, 0, 0) | move(0.085, -0.74, 0.082))
+  | mat("nozzle_hot", color=(1.0, 0.50, 0.15), metallic=0.55, roughness=0.28, emissive=(1.0, 0.45, 0.10), emissive_strength=2.8)

@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Check, Lock, Sparkles, X } from 'lucide-react';
 import { APPAREL_CATALOG, EQUIPMENT_CATALOG } from '../data/catalog';
 import { EquipmentCategory, SessionState } from '../types/game';
+import { ApparelViewer3D } from './ApparelViewer3D';
 import { GearViewer3D } from './GearViewer3D';
 
 interface ArmoryDrawerProps {
@@ -35,7 +36,12 @@ export const ArmoryDrawer: React.FC<ArmoryDrawerProps> = ({
 }) => {
   const [tab, setTab] = useState<'equipment' | 'apparel'>('equipment');
   const [catFilter, setCatFilter] = useState<EquipmentCategory | 'all'>('all');
-  const [previewId, setPreviewId] = useState<string>(EQUIPMENT_CATALOG[0].id);
+  const [previewId, setPreviewId] = useState<string>(
+    () => session.equippedEquipmentId || EQUIPMENT_CATALOG[0].id
+  );
+  const [previewApparelId, setPreviewApparelId] = useState<string>(
+    () => session.equippedApparelId || APPAREL_CATALOG[0].id
+  );
 
   if (!open) return null;
 
@@ -43,6 +49,16 @@ export const ArmoryDrawer: React.FC<ArmoryDrawerProps> = ({
     catFilter === 'all'
       ? EQUIPMENT_CATALOG
       : EQUIPMENT_CATALOG.filter((e) => e.category === catFilter);
+
+  const handleCategoryChange = (cat: EquipmentCategory | 'all') => {
+    setCatFilter(cat);
+    if (cat !== 'all') {
+      const matches = EQUIPMENT_CATALOG.filter((e) => e.category === cat);
+      if (matches.length > 0 && !matches.some((m) => m.id === previewId)) {
+        setPreviewId(matches[0].id);
+      }
+    }
+  };
 
   return (
     <div className="modal-backdrop">
@@ -78,7 +94,7 @@ export const ArmoryDrawer: React.FC<ArmoryDrawerProps> = ({
                 className={`segmented-btn ${tab === 'apparel' ? 'is-active' : ''}`}
                 onClick={() => setTab('apparel')}
               >
-                Alta Costura (5)
+                Alta Costura ({APPAREL_CATALOG.length})
               </button>
             </div>
             <button
@@ -95,14 +111,19 @@ export const ArmoryDrawer: React.FC<ArmoryDrawerProps> = ({
         <div className="modal-body custom-scroll">
           {tab === 'equipment' ? (
             <>
-              <div className="segmented-group" role="group" aria-label="Filtrar categoria" style={{ width: 'fit-content' }}>
+              <div
+                className="segmented-group"
+                role="group"
+                aria-label="Filtrar categoria"
+                style={{ width: 'fit-content', maxWidth: '100%', flexWrap: 'wrap' }}
+              >
                 {CATEGORIES.map((c) => (
                   <button
                     key={c.id}
                     type="button"
                     aria-pressed={catFilter === c.id}
                     className={`segmented-btn ${catFilter === c.id ? 'is-active' : ''}`}
-                    onClick={() => setCatFilter(c.id)}
+                    onClick={() => handleCategoryChange(c.id)}
                   >
                     {c.label}
                   </button>
@@ -113,6 +134,11 @@ export const ArmoryDrawer: React.FC<ArmoryDrawerProps> = ({
                 const pv = EQUIPMENT_CATALOG.find((e) => e.id === previewId) ?? EQUIPMENT_CATALOG[0];
                 const pvUnlocked =
                   session.unlockedEquipmentIds.includes(pv.id) || session.honorPoints >= pv.honorThreshold;
+                const pvEquipped = session.equippedEquipmentId === pv.id;
+                const pvPct =
+                  pv.honorThreshold === 0
+                    ? 100
+                    : Math.min(100, Math.round((session.honorPoints / pv.honorThreshold) * 100));
                 const bars: Array<[string, number | undefined]> = [
                   ['Velocidade', pv.ratings?.speed],
                   ['Manobrabilidade', pv.ratings?.handling],
@@ -122,36 +148,79 @@ export const ArmoryDrawer: React.FC<ArmoryDrawerProps> = ({
                 return (
                   <section
                     aria-label="Visualização 3D do equipamento"
-                    style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 16, margin: '14px 0' }}
+                    style={{
+                      display: 'grid',
+                      gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))',
+                      gap: 16,
+                      margin: '14px 0',
+                      padding: 14,
+                      borderRadius: 6,
+                      border: '1px solid var(--border)',
+                      background: 'rgba(20, 24, 29, 0.55)',
+                    }}
                   >
                     <GearViewer3D item={pv} />
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                      <div style={{ fontSize: '0.76rem', color: 'var(--ink-muted)' }}>{pv.tierLabel}</div>
-                      <h3 style={{ margin: 0, fontSize: '1.15rem', color: 'var(--ink)' }}>{pv.name}</h3>
-                      <p style={{ margin: 0, fontSize: '0.82rem', color: 'var(--ink-muted)', lineHeight: 1.45 }}>{pv.description}</p>
-                      {pv.ability && (
-                        <div style={{ fontSize: '0.8rem', color: 'var(--ink)' }}>
-                          <strong style={{ color: 'var(--accent-ice)' }}>
-                            <Sparkles size={12} aria-hidden="true" /> {pv.ability.name}
-                          </strong>{' '}
-                          — {pv.ability.text}
+                    <div style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: 10 }}>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 8 }}>
+                          <span style={{ fontSize: '0.76rem', color: 'var(--ink-muted)' }}>{pv.tierLabel}</span>
+                          <span
+                            className="tabular"
+                            style={{ fontSize: '0.76rem', color: pvUnlocked ? 'var(--status-ok)' : 'var(--ink)', fontWeight: 600 }}
+                          >
+                            {pvUnlocked ? 'Liberado' : `${pv.honorThreshold.toLocaleString('pt-BR')} HP`}
+                          </span>
                         </div>
-                      )}
-                      {pv.ratings &&
-                        bars.map(([label, v]) => (
-                          <div key={label}>
-                            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.76rem' }}>
-                              <span style={{ color: 'var(--ink-muted)' }}>{label}</span>
-                              <span className="tabular">{v}/10</span>
-                            </div>
-                            <div className="spec-meter-track">
-                              <div className={`spec-meter-fill ${(v ?? 0) >= 9 ? 'spec-meter-fill--ice' : ''}`} style={{ width: `${(v ?? 0) * 10}%` }} />
-                            </div>
+                        <h3 style={{ margin: 0, fontSize: '1.15rem', color: 'var(--ink)' }}>{pv.name}</h3>
+                        <p style={{ margin: 0, fontSize: '0.82rem', color: 'var(--ink-muted)', lineHeight: 1.45 }}>
+                          {pv.description}
+                        </p>
+                        {pv.ability && (
+                          <div style={{ fontSize: '0.8rem', color: 'var(--ink)' }}>
+                            <strong style={{ color: 'var(--accent-ice)' }}>
+                              <Sparkles size={12} aria-hidden="true" /> {pv.ability.name}
+                            </strong>{' '}
+                            — {pv.ability.text}
                           </div>
-                        ))}
-                      <div className="tabular" style={{ fontSize: '0.8rem', color: pvUnlocked ? 'var(--status-ok)' : 'var(--ink)' }}>
-                        {pvUnlocked ? 'Liberado' : `Requer ${pv.honorThreshold.toLocaleString('pt-BR')} honra (não é descontada)`}
+                        )}
+                        {pv.ratings &&
+                          bars.map(([label, v]) => (
+                            <div key={label}>
+                              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.76rem' }}>
+                                <span style={{ color: 'var(--ink-muted)' }}>{label}</span>
+                                <span className="tabular">{v}/10</span>
+                              </div>
+                              <div className="spec-meter-track">
+                                <div
+                                  className={`spec-meter-fill ${(v ?? 0) >= 9 ? 'spec-meter-fill--ice' : ''}`}
+                                  style={{ width: `${(v ?? 0) * 10}%` }}
+                                />
+                              </div>
+                            </div>
+                          ))}
                       </div>
+
+                      {!pvUnlocked ? (
+                        <div>
+                          <div className="spec-meter-track">
+                            <div className="spec-meter-fill spec-meter-fill--ice" style={{ width: `${pvPct}%` }} />
+                          </div>
+                          <div className="tabular" style={{ fontSize: '0.76rem', color: 'var(--ink-dim)', marginTop: 6 }}>
+                            Requer {pv.honorThreshold.toLocaleString('pt-BR')} honra (faltam{' '}
+                            {Math.max(0, pv.honorThreshold - session.honorPoints).toLocaleString('pt-BR')} · não é descontada)
+                          </div>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          className={`alpen-btn ${pvEquipped ? 'alpen-btn-primary' : ''}`}
+                          style={{ width: '100%' }}
+                          onClick={() => onEquipEquipment(pv.id)}
+                          disabled={pvEquipped}
+                        >
+                          {pvEquipped ? 'Equipado' : 'Equipar este modelo'}
+                        </button>
+                      )}
                     </div>
                   </section>
                 );
@@ -163,6 +232,7 @@ export const ArmoryDrawer: React.FC<ArmoryDrawerProps> = ({
                     session.unlockedEquipmentIds.includes(item.id) ||
                     session.honorPoints >= item.honorThreshold;
                   const equipped = session.equippedEquipmentId === item.id;
+                  const inPreview = previewId === item.id;
                   const pct =
                     item.honorThreshold === 0
                       ? 100
@@ -178,6 +248,7 @@ export const ArmoryDrawer: React.FC<ArmoryDrawerProps> = ({
                       className="arch-cell"
                       style={{
                         backgroundColor: equipped ? '#161a1d' : 'var(--bg)',
+                        borderColor: inPreview ? 'var(--accent-ice-border)' : undefined,
                         display: 'flex',
                         flexDirection: 'column',
                         justifyContent: 'space-between',
@@ -188,12 +259,12 @@ export const ArmoryDrawer: React.FC<ArmoryDrawerProps> = ({
                       <div>
                         <button
                           type="button"
-                          className="alpen-btn"
+                          className={`alpen-btn ${inPreview ? 'alpen-btn-primary' : ''}`}
                           style={{ width: '100%', marginBottom: 8 }}
-                          aria-pressed={previewId === item.id}
+                          aria-pressed={inPreview}
                           onClick={() => setPreviewId(item.id)}
                         >
-                          {previewId === item.id ? 'Em visualização 3D' : 'Ver em 3D'}
+                          {inPreview ? 'Em visualização 3D' : 'Ver em 3D'}
                         </button>
                         <div
                           className="tabular"
@@ -275,77 +346,183 @@ export const ArmoryDrawer: React.FC<ArmoryDrawerProps> = ({
               </div>
             </>
           ) : (
-            <div className="armory-grid">
-              {APPAREL_CATALOG.map((suit) => {
-                const unlocked =
-                  session.unlockedApparelIds.includes(suit.id) ||
-                  session.honorPoints >= suit.honorThreshold;
-                const equipped = session.equippedApparelId === suit.id;
+            <>
+              {(() => {
+                const pvSuit =
+                  APPAREL_CATALOG.find((s) => s.id === previewApparelId) ?? APPAREL_CATALOG[0];
+                const pvSuitUnlocked =
+                  session.unlockedApparelIds.includes(pvSuit.id) ||
+                  session.honorPoints >= pvSuit.honorThreshold;
+                const pvSuitEquipped = session.equippedApparelId === pvSuit.id;
+                const pvSuitPct =
+                  pvSuit.honorThreshold === 0
+                    ? 100
+                    : Math.min(100, Math.round((session.honorPoints / pvSuit.honorThreshold) * 100));
 
                 return (
-                  <article
-                    key={suit.id}
-                    className="arch-cell"
+                  <section
+                    aria-label="Visualização 3D do traje alpino"
                     style={{
-                      backgroundColor: equipped ? '#161a1d' : 'var(--bg)',
-                      display: 'flex',
-                      flexDirection: 'column',
-                      justifyContent: 'space-between',
-                      gap: 14,
-                      opacity: unlocked ? 1 : 0.8,
+                      display: 'grid',
+                      gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))',
+                      gap: 16,
+                      marginBottom: 14,
+                      padding: 14,
+                      borderRadius: 6,
+                      border: '1px solid var(--border)',
+                      background: 'rgba(20, 24, 29, 0.55)',
                     }}
                   >
-                    <div>
-                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <ApparelViewer3D suit={pvSuit} />
+                    <div style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: 10 }}>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                          <span style={{ fontSize: '0.78rem', color: 'var(--ink-muted)' }}>{pvSuit.brand}</span>
                           <span
+                            className="tabular"
                             style={{
-                              width: 18,
-                              height: 18,
-                              borderRadius: 2,
-                              background: `linear-gradient(135deg, ${suit.primaryColor} 50%, ${suit.accentColor} 50%)`,
-                              border: '1px solid var(--border-strong)',
+                              fontSize: '0.76rem',
+                              color: pvSuitUnlocked ? 'var(--status-ok)' : 'var(--ink)',
+                              fontWeight: 600,
                             }}
-                          />
-                          <span style={{ fontSize: '0.78rem', color: 'var(--ink-muted)' }}>{suit.brand}</span>
+                          >
+                            {pvSuitUnlocked ? 'Liberado' : `${pvSuit.honorThreshold.toLocaleString('pt-BR')} HP`}
+                          </span>
                         </div>
-                        <span className="tabular" style={{ fontSize: '0.76rem', color: unlocked ? 'var(--status-ok)' : 'var(--ink-muted)' }}>
-                          {unlocked ? 'Liberado' : `${suit.honorThreshold.toLocaleString('pt-BR')} HP`}
-                        </span>
+                        <h3 style={{ margin: 0, fontSize: '1.15rem', color: 'var(--ink)' }}>{pvSuit.name}</h3>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                          {[pvSuit.primaryColor, pvSuit.secondaryColor, pvSuit.accentColor].map((col, idx) => (
+                            <span
+                              key={col + idx}
+                              style={{
+                                width: 18,
+                                height: 18,
+                                borderRadius: 3,
+                                backgroundColor: col,
+                                border: '1px solid var(--border-strong)',
+                              }}
+                              aria-hidden="true"
+                            />
+                          ))}
+                          <span style={{ fontSize: '0.76rem', color: 'var(--accent-ice)', marginLeft: 4 }}>
+                            <Sparkles size={12} aria-hidden="true" /> {pvSuit.perkLabel}
+                          </span>
+                        </div>
+                        <p style={{ margin: 0, fontSize: '0.82rem', color: 'var(--ink-muted)', lineHeight: 1.45 }}>
+                          {pvSuit.description}
+                        </p>
                       </div>
 
-                      <h3 style={{ margin: '10px 0 4px', fontSize: '1rem', fontWeight: 600, color: 'var(--ink)' }}>
-                        {suit.name}
-                      </h3>
-                      <div style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: '0.78rem', color: 'var(--accent-ice)', marginBottom: 8 }}>
-                        <Sparkles size={12} aria-hidden="true" />
-                        <span>{suit.perkLabel}</span>
-                      </div>
-                      <p style={{ margin: 0, fontSize: '0.8rem', color: 'var(--ink-muted)', lineHeight: 1.45 }}>
-                        {suit.description}
-                      </p>
+                      {!pvSuitUnlocked ? (
+                        <div>
+                          <div className="spec-meter-track">
+                            <div className="spec-meter-fill spec-meter-fill--ice" style={{ width: `${pvSuitPct}%` }} />
+                          </div>
+                          <div className="tabular" style={{ fontSize: '0.76rem', color: 'var(--ink-dim)', marginTop: 6 }}>
+                            Requer {pvSuit.honorThreshold.toLocaleString('pt-BR')} honra (faltam{' '}
+                            {Math.max(0, pvSuit.honorThreshold - session.honorPoints).toLocaleString('pt-BR')} · não é descontada)
+                          </div>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          className={`alpen-btn ${pvSuitEquipped ? 'alpen-btn-primary' : ''}`}
+                          style={{ width: '100%' }}
+                          disabled={pvSuitEquipped}
+                          onClick={() => onEquipApparel(pvSuit.id)}
+                        >
+                          {pvSuitEquipped ? 'Traje em uso' : 'Vestir este traje'}
+                        </button>
+                      )}
                     </div>
-
-                    <button
-                      type="button"
-                      className={`alpen-btn ${equipped ? 'alpen-btn-primary' : ''}`}
-                      style={{ width: '100%' }}
-                      disabled={!unlocked || equipped}
-                      onClick={() => onEquipApparel(suit.id)}
-                    >
-                      {!unlocked
-                        ? `Requer ${suit.honorThreshold.toLocaleString('pt-BR')} honra`
-                        : equipped
-                          ? 'Traje em uso'
-                          : 'Vestir traje'}
-                    </button>
-                  </article>
+                  </section>
                 );
-              })}
-            </div>
+              })()}
+
+              <div className="armory-grid">
+                {APPAREL_CATALOG.map((suit) => {
+                  const unlocked =
+                    session.unlockedApparelIds.includes(suit.id) ||
+                    session.honorPoints >= suit.honorThreshold;
+                  const equipped = session.equippedApparelId === suit.id;
+                  const inPreview = previewApparelId === suit.id;
+
+                  return (
+                    <article
+                      key={suit.id}
+                      className="arch-cell"
+                      style={{
+                        backgroundColor: equipped ? '#161a1d' : 'var(--bg)',
+                        borderColor: inPreview ? 'var(--accent-ice-border)' : undefined,
+                        display: 'flex',
+                        flexDirection: 'column',
+                        justifyContent: 'space-between',
+                        gap: 14,
+                        opacity: unlocked ? 1 : 0.8,
+                      }}
+                    >
+                      <div>
+                        <button
+                          type="button"
+                          className={`alpen-btn ${inPreview ? 'alpen-btn-primary' : ''}`}
+                          style={{ width: '100%', marginBottom: 10 }}
+                          aria-pressed={inPreview}
+                          onClick={() => setPreviewApparelId(suit.id)}
+                        >
+                          {inPreview ? 'Em visualização 3D' : 'Ver em 3D'}
+                        </button>
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                            <span
+                              style={{
+                                width: 18,
+                                height: 18,
+                                borderRadius: 2,
+                                background: `linear-gradient(135deg, ${suit.primaryColor} 50%, ${suit.accentColor} 50%)`,
+                                border: '1px solid var(--border-strong)',
+                              }}
+                            />
+                            <span style={{ fontSize: '0.78rem', color: 'var(--ink-muted)' }}>{suit.brand}</span>
+                          </div>
+                          <span className="tabular" style={{ fontSize: '0.76rem', color: unlocked ? 'var(--status-ok)' : 'var(--ink-muted)' }}>
+                            {unlocked ? 'Liberado' : `${suit.honorThreshold.toLocaleString('pt-BR')} HP`}
+                          </span>
+                        </div>
+
+                        <h3 style={{ margin: '10px 0 4px', fontSize: '1rem', fontWeight: 600, color: 'var(--ink)' }}>
+                          {suit.name}
+                        </h3>
+                        <div style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: '0.78rem', color: 'var(--accent-ice)', marginBottom: 8 }}>
+                          <Sparkles size={12} aria-hidden="true" />
+                          <span>{suit.perkLabel}</span>
+                        </div>
+                        <p style={{ margin: 0, fontSize: '0.8rem', color: 'var(--ink-muted)', lineHeight: 1.45 }}>
+                          {suit.description}
+                        </p>
+                      </div>
+
+                      <button
+                        type="button"
+                        className={`alpen-btn ${equipped ? 'alpen-btn-primary' : ''}`}
+                        style={{ width: '100%' }}
+                        disabled={!unlocked || equipped}
+                        onClick={() => onEquipApparel(suit.id)}
+                      >
+                        {!unlocked
+                          ? `Requer ${suit.honorThreshold.toLocaleString('pt-BR')} honra`
+                          : equipped
+                            ? 'Traje em uso'
+                            : 'Vestir traje'}
+                      </button>
+                    </article>
+                  );
+                })}
+              </div>
+            </>
           )}
         </div>
       </div>
     </div>
   );
 };
+

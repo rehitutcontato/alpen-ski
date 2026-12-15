@@ -250,6 +250,7 @@ button {
 .segmented-group {
   display: inline-flex;
   flex-wrap: wrap;
+  flex-shrink: 0;
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-sm);
   background-color: var(--bg);
@@ -1845,6 +1846,10 @@ button {
   display: flex;
   flex-direction: column;
   gap: 16px;
+}
+
+.modal-body > * {
+  flex-shrink: 0;
 }
 
 .modal-footer {

@@ -698,9 +698,29 @@ export function getBrandTopsheetTexture(
   canvas.height = h;
   const ctx = canvas.getContext('2d');
   if (ctx) {
-    // Deep carbon / brushed titanium base
+    // Deep carbon / brushed titanium / signature ALPEN Originals base
     const baseGrad = ctx.createLinearGradient(0, 0, w, h);
-    if (equipmentId.includes('zai') || equipmentId.includes('parvus') || equipmentId.includes('aero')) {
+    if (equipmentId === 'alpen-classic-carver') {
+      baseGrad.addColorStop(0, '#123244');
+      baseGrad.addColorStop(0.5, '#1d4f68');
+      baseGrad.addColorStop(1, '#102736');
+    } else if (equipmentId === 'alpen-twin-jet') {
+      baseGrad.addColorStop(0, '#0b0d10');
+      baseGrad.addColorStop(0.5, '#1b1f26');
+      baseGrad.addColorStop(1, '#090b0e');
+    } else if (equipmentId === 'alpen-hydro-monoski') {
+      baseGrad.addColorStop(0, '#1f140d');
+      baseGrad.addColorStop(0.5, '#7c2d12');
+      baseGrad.addColorStop(1, '#18100c');
+    } else if (equipmentId === 'alpen-snowskate') {
+      baseGrad.addColorStop(0, '#1e1035');
+      baseGrad.addColorStop(0.5, '#4c1d95');
+      baseGrad.addColorStop(1, '#170d29');
+    } else if (equipmentId === 'alpen-saw-board') {
+      baseGrad.addColorStop(0, '#111827');
+      baseGrad.addColorStop(0.5, '#1f2937');
+      baseGrad.addColorStop(1, '#0b0f17');
+    } else if (equipmentId.includes('zai') || equipmentId.includes('parvus') || equipmentId.includes('aero')) {
       baseGrad.addColorStop(0, '#09111f');
       baseGrad.addColorStop(0.5, '#1e293b');
       baseGrad.addColorStop(1, '#0b1322');
@@ -728,8 +748,29 @@ export function getBrandTopsheetTexture(
     }
 
     // Center speed racing stripe + chevron graphics
-    ctx.fillStyle = accentColor;
-    ctx.fillRect(w * 0.42, 0, w * 0.16, h);
+    if (equipmentId === 'alpen-classic-carver') {
+      ctx.fillStyle = '#e2e8f0';
+      ctx.fillRect(w * 0.22, 0, w * 0.56, h * 0.22);
+      ctx.fillStyle = '#38bdf8';
+      ctx.fillRect(w * 0.36, 0, w * 0.28, h);
+      ctx.fillStyle = '#f97316';
+      ctx.fillRect(w * 0.48, h * 0.36, w * 0.04, h * 0.28);
+    } else if (equipmentId === 'alpen-twin-jet') {
+      ctx.fillStyle = '#e2e8f0';
+      ctx.fillRect(w * 0.14, h * 0.12, w * 0.12, h * 0.72);
+      ctx.fillRect(w * 0.74, h * 0.12, w * 0.12, h * 0.72);
+      ctx.fillStyle = '#fb923c';
+      ctx.fillRect(w * 0.44, 0, w * 0.12, h);
+    } else if (equipmentId === 'alpen-saw-board') {
+      ctx.fillStyle = '#f97316';
+      ctx.fillRect(w * 0.1, 0, w * 0.06, h);
+      ctx.fillRect(w * 0.84, 0, w * 0.06, h);
+      ctx.fillStyle = accentColor;
+      ctx.fillRect(w * 0.44, 0, w * 0.12, h);
+    } else {
+      ctx.fillStyle = accentColor;
+      ctx.fillRect(w * 0.42, 0, w * 0.16, h);
+    }
 
     ctx.fillStyle = 'rgba(255, 255, 255, 0.86)';
     for (let y = h * 0.12; y < h * 0.88; y += h * 0.16) {

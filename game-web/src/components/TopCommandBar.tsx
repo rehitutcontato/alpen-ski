@@ -11,7 +11,7 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
-import { getApparelById, getEquipmentById } from '../data/catalog';
+import { EQUIPMENT_CATALOG, getApparelById, getEquipmentById } from '../data/catalog';
 import { SessionState } from '../types/game';
 
 interface TopCommandBarProps {
@@ -104,12 +104,12 @@ export const TopCommandBar: React.FC<TopCommandBarProps> = ({
             type="button"
             className="alpen-btn"
             onClick={onOpenArmory}
-            aria-label={`Arsenal (${session.unlockedEquipmentIds.length} de 12 desbloqueados)`}
+            aria-label={`Arsenal (${session.unlockedEquipmentIds.length} de ${EQUIPMENT_CATALOG.length} desbloqueados)`}
             title="Arsenal de Equipamentos e Trajes"
           >
             <Shield size={15} color="var(--accent-ice)" aria-hidden="true" />
             <span className="nav-label">
-              Arsenal ({session.unlockedEquipmentIds.length}/12)
+              Arsenal ({session.unlockedEquipmentIds.length}/{EQUIPMENT_CATALOG.length})
             </span>
           </button>
         )}

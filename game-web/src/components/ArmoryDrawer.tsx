@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Check, Lock, Sparkles, X } from 'lucide-react';
 import { APPAREL_CATALOG, EQUIPMENT_CATALOG } from '../data/catalog';
 import { EquipmentCategory, SessionState } from '../types/game';
+import { GearViewer3D } from './GearViewer3D';
 
 interface ArmoryDrawerProps {
   open: boolean;
@@ -17,6 +18,12 @@ const CATEGORIES: Array<{ id: EquipmentCategory | 'all'; label: string }> = [
   { id: 'snowboard', label: 'Snowboards' },
   { id: 'splitboard', label: 'Splitboards' },
   { id: 'hover', label: 'Hover-Skis' },
+  { id: 'jetboard', label: 'Jato' },
+  { id: 'skates', label: 'Patins' },
+  { id: 'rollerjet', label: 'Roller-Jet' },
+  { id: 'snowskate', label: 'Snowskate' },
+  { id: 'monoski', label: 'Monoski' },
+  { id: 'sawboard', label: 'Saw-Board' },
 ];
 
 export const ArmoryDrawer: React.FC<ArmoryDrawerProps> = ({
@@ -28,6 +35,7 @@ export const ArmoryDrawer: React.FC<ArmoryDrawerProps> = ({
 }) => {
   const [tab, setTab] = useState<'equipment' | 'apparel'>('equipment');
   const [catFilter, setCatFilter] = useState<EquipmentCategory | 'all'>('all');
+  const [previewId, setPreviewId] = useState<string>(EQUIPMENT_CATALOG[0].id);
 
   if (!open) return null;
 
@@ -61,7 +69,7 @@ export const ArmoryDrawer: React.FC<ArmoryDrawerProps> = ({
                 className={`segmented-btn ${tab === 'equipment' ? 'is-active' : ''}`}
                 onClick={() => setTab('equipment')}
               >
-                Equipamentos (12)
+                Equipamentos ({EQUIPMENT_CATALOG.length})
               </button>
               <button
                 type="button"
@@ -101,6 +109,54 @@ export const ArmoryDrawer: React.FC<ArmoryDrawerProps> = ({
                 ))}
               </div>
 
+              {(() => {
+                const pv = EQUIPMENT_CATALOG.find((e) => e.id === previewId) ?? EQUIPMENT_CATALOG[0];
+                const pvUnlocked =
+                  session.unlockedEquipmentIds.includes(pv.id) || session.honorPoints >= pv.honorThreshold;
+                const bars: Array<[string, number | undefined]> = [
+                  ['Velocidade', pv.ratings?.speed],
+                  ['Manobrabilidade', pv.ratings?.handling],
+                  ['Estabilidade', pv.ratings?.stability],
+                  ['Pulo', pv.ratings?.jump],
+                ];
+                return (
+                  <section
+                    aria-label="Visualização 3D do equipamento"
+                    style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 16, margin: '14px 0' }}
+                  >
+                    <GearViewer3D item={pv} />
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                      <div style={{ fontSize: '0.76rem', color: 'var(--ink-muted)' }}>{pv.tierLabel}</div>
+                      <h3 style={{ margin: 0, fontSize: '1.15rem', color: 'var(--ink)' }}>{pv.name}</h3>
+                      <p style={{ margin: 0, fontSize: '0.82rem', color: 'var(--ink-muted)', lineHeight: 1.45 }}>{pv.description}</p>
+                      {pv.ability && (
+                        <div style={{ fontSize: '0.8rem', color: 'var(--ink)' }}>
+                          <strong style={{ color: 'var(--accent-ice)' }}>
+                            <Sparkles size={12} aria-hidden="true" /> {pv.ability.name}
+                          </strong>{' '}
+                          — {pv.ability.text}
+                        </div>
+                      )}
+                      {pv.ratings &&
+                        bars.map(([label, v]) => (
+                          <div key={label}>
+                            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.76rem' }}>
+                              <span style={{ color: 'var(--ink-muted)' }}>{label}</span>
+                              <span className="tabular">{v}/10</span>
+                            </div>
+                            <div className="spec-meter-track">
+                              <div className={`spec-meter-fill ${(v ?? 0) >= 9 ? 'spec-meter-fill--ice' : ''}`} style={{ width: `${(v ?? 0) * 10}%` }} />
+                            </div>
+                          </div>
+                        ))}
+                      <div className="tabular" style={{ fontSize: '0.8rem', color: pvUnlocked ? 'var(--status-ok)' : 'var(--ink)' }}>
+                        {pvUnlocked ? 'Liberado' : `Requer ${pv.honorThreshold.toLocaleString('pt-BR')} honra (não é descontada)`}
+                      </div>
+                    </div>
+                  </section>
+                );
+              })()}
+
               <div className="armory-grid">
                 {filteredEq.map((item) => {
                   const unlocked =
@@ -130,6 +186,15 @@ export const ArmoryDrawer: React.FC<ArmoryDrawerProps> = ({
                       }}
                     >
                       <div>
+                        <button
+                          type="button"
+                          className="alpen-btn"
+                          style={{ width: '100%', marginBottom: 8 }}
+                          aria-pressed={previewId === item.id}
+                          onClick={() => setPreviewId(item.id)}
+                        >
+                          {previewId === item.id ? 'Em visualização 3D' : 'Ver em 3D'}
+                        </button>
                         <div
                           className="tabular"
                           style={{

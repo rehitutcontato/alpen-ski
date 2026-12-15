@@ -1,0 +1,13 @@
+# ALPEN Roller-Jet - patins hibridos com mini-esquis retrateis e propulsores nos calcanhares
+def boot(x) = box(0.09, 0.28, 0.10, at=(x, 0, 0.17)) | bevel(vertical, 0.03, segs=2) | add(box(0.085, 0.10, 0.20), at=(x, -0.08, 0.22))
+boot_l = boot(-0.08) | mat("rj_shell", color=(0.12, 0.14, 0.16), metallic=0.5, roughness=0.4)
+boot_r = boot(0.08) | mat("rj_shell", color=(0.12, 0.14, 0.16), metallic=0.5, roughness=0.4)
+frame = box(0.04, 0.34, 0.03, at=(-0.08, 0, 0.1)) | add(box(0.04, 0.34, 0.03), at=(0.08, 0, 0.1))
+  | mat("rj_frame", color=(0.55, 0.58, 0.64), metallic=0.9, roughness=0.25)
+miniskis = box(0.06, 0.5, 0.012, at=(-0.08, 0.02, 0.07)) | add(box(0.06, 0.5, 0.012), at=(0.08, 0.02, 0.07))
+  | add(box(0.05, 0.05, 0.03), at=(-0.08, 0.28, 0.085)) | add(box(0.05, 0.05, 0.03), at=(0.08, 0.28, 0.085))
+  | mat("rj_ski", color=(0.2, 0.75, 0.35), metallic=0.5, roughness=0.3)
+thrusters = cyl(0.03, 0.12, axis=y, at=(-0.08, -0.24, 0.16)) | add(cyl(0.03, 0.12, axis=y), at=(0.08, -0.24, 0.16))
+  | mat("rj_thruster", color=(0.75, 0.78, 0.84), metallic=0.95, roughness=0.2)
+glow = cyl(0.022, 0.02, axis=y, at=(-0.08, -0.31, 0.16)) | add(cyl(0.022, 0.02, axis=y), at=(0.08, -0.31, 0.16))
+  | mat("rj_glow", color=(0.3, 1.0, 0.5), metallic=0.2, roughness=0.3, emissive=(0.3, 1.0, 0.5), emissive_strength=3.0)

@@ -1,0 +1,24 @@
+# ALPEN Twin-Jet - Snowboard a jato com 2 turbinas traseiras e entradas de ar
+deck = sweep(
+  [(-0.14, -0.009), (0.14, -0.009), (0.13, 0.009), (-0.13, 0.009)],
+  [(0,-0.80,0.07),(0,-0.70,0.024),(0,-0.45,0.010),(0,0,0.016),(0,0.45,0.010),(0,0.70,0.024),(0,0.80,0.07)]
+) | mat("jet_graphite", color=(0.07, 0.08, 0.10), metallic=0.5, roughness=0.3)
+
+stripe = box(0.05, 1.1, 0.005, at=(0, 0.05, 0.026)) | mat("jet_orange", color=(1.0, 0.45, 0.1), metallic=0.4, roughness=0.3, emissive=(1.0, 0.4, 0.05), emissive_strength=0.6)
+
+intakes = box(0.07, 0.10, 0.03, at=(-0.07, 0.42, -0.02)) | add(box(0.07, 0.10, 0.03), at=(0.07, 0.42, -0.02))
+  | mat("intake_dark", color=(0.03, 0.03, 0.04), metallic=0.7, roughness=0.4)
+
+pods = cyl(0.058, 0.34, axis=y, at=(-0.1, -0.52, 0.12)) | add(cyl(0.058, 0.34, axis=y), at=(0.1, -0.52, 0.12))
+  | mat("turbine_steel", color=(0.72, 0.75, 0.80), metallic=0.95, roughness=0.2)
+
+nozzles = cone(0.062, 0.04, 0.10) | rot(90, 0, 0) | move(-0.1, -0.74, 0.12)
+  | add(cone(0.062, 0.04, 0.10) | rot(90, 0, 0) | move(0.1, -0.74, 0.12))
+  | mat("nozzle_hot", color=(1.0, 0.5, 0.15), metallic=0.6, roughness=0.3, emissive=(1.0, 0.45, 0.1), emissive_strength=3.0)
+
+mounts = box(0.04, 0.2, 0.09, at=(-0.1, -0.52, 0.065)) | add(box(0.04, 0.2, 0.09), at=(0.1, -0.52, 0.065))
+  | add(box(0.3, 0.2, 0.012), at=(0, -0.52, 0.026))
+  | mat("mount_alu", color=(0.2, 0.22, 0.26), metallic=0.85, roughness=0.3)
+
+pad_f = box(0.1, 0.2, 0.02, at=(0, 0.2, 0.03)) | bevel(vertical, 0.012, segs=2) | mat("pad", color=(0.1, 0.1, 0.12), metallic=0.3, roughness=0.5)
+pad_r = box(0.1, 0.2, 0.02, at=(0, -0.1, 0.03)) | bevel(vertical, 0.012, segs=2) | mat("pad", color=(0.1, 0.1, 0.12), metallic=0.3, roughness=0.5)

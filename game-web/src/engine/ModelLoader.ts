@@ -9,6 +9,13 @@ export type KnownModelName =
   | 'snowboard.glb'
   | 'splitboard.glb'
   | 'hoverboard.glb'
+  | 'twin-jet.glb'
+  | 'snowskate.glb'
+  | 'monoski.glb'
+  | 'jump-skis.glb'
+  | 'saw-board.glb'
+  | 'ice-skates.glb'
+  | 'roller-jet.glb'
   | 'ski-pole.glb'
   | 'alpine-pine.glb'
   | 'slalom-gate.glb'
@@ -16,11 +23,32 @@ export type KnownModelName =
   | 'alpine-bear.glb'
   | 'chairlift-tower.glb';
 
+const EQUIPMENT_MODELS: ReadonlySet<KnownModelName> = new Set<KnownModelName>([
+  'ski-carve.glb',
+  'snowboard.glb',
+  'splitboard.glb',
+  'hoverboard.glb',
+  'twin-jet.glb',
+  'snowskate.glb',
+  'monoski.glb',
+  'jump-skis.glb',
+  'saw-board.glb',
+  'ice-skates.glb',
+  'roller-jet.glb',
+]);
+
 const TARGET_DIMENSIONS: Record<KnownModelName, number> = {
   'ski-carve.glb': 1.78,
   'snowboard.glb': 1.6,
   'splitboard.glb': 1.62,
   'hoverboard.glb': 1.72,
+  'twin-jet.glb': 1.62,
+  'snowskate.glb': 0.95,
+  'monoski.glb': 1.8,
+  'jump-skis.glb': 2.0,
+  'saw-board.glb': 1.6,
+  'ice-skates.glb': 0.5,
+  'roller-jet.glb': 0.5,
   'ski-pole.glb': 1.25,
   'alpine-pine.glb': 9.6,
   'slalom-gate.glb': 2.2,
@@ -578,11 +606,7 @@ export class ModelLoader {
     if (existing) return existing;
 
     const targetDim = TARGET_DIMENSIONS[name];
-    const alignBottom =
-      name !== 'ski-carve.glb' &&
-      name !== 'snowboard.glb' &&
-      name !== 'splitboard.glb' &&
-      name !== 'hoverboard.glb';
+    const alignBottom = !EQUIPMENT_MODELS.has(name);
 
     const p = this.loadRawGltf(name).then((raw) => {
       if (!raw) {
@@ -607,11 +631,7 @@ export class ModelLoader {
   getImmediateFallback(name: KnownModelName): THREE.Group {
     let tpl = this.fallbackCache.get(name);
     if (!tpl) {
-      const alignBottom =
-        name !== 'ski-carve.glb' &&
-        name !== 'snowboard.glb' &&
-        name !== 'splitboard.glb' &&
-        name !== 'hoverboard.glb';
+      const alignBottom = !EQUIPMENT_MODELS.has(name);
       tpl = normalizeGroup(createProceduralFallback(name), TARGET_DIMENSIONS[name], alignBottom);
       this.fallbackCache.set(name, tpl);
     }

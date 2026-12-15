@@ -1,0 +1,11 @@
+# ALPEN Skis de Salto Olimpico - longos e largos, pintura aerodinamica
+_ski = sweep(
+  [(-0.05, -0.006), (0.05, -0.006), (0.048, 0.006), (-0.048, 0.006)],
+  [(0,-1.0,0.05),(0,-0.9,0.016),(0,-0.5,0.008),(0,0,0.01),(0,0.5,0.008),(0,0.9,0.016),(0,1.0,0.05)]
+)
+ski_l = _ski | move(-0.1, 0, 0) | mat("jump_white", color=(0.93, 0.95, 0.98), metallic=0.3, roughness=0.25)
+ski_r = _ski | move(0.1, 0, 0) | mat("jump_white", color=(0.93, 0.95, 0.98), metallic=0.3, roughness=0.25)
+stripes = box(0.016, 1.6, 0.004, at=(-0.1, 0, 0.014)) | add(box(0.016, 1.6, 0.004), at=(0.1, 0, 0.014))
+  | mat("jump_blue", color=(0.1, 0.4, 0.95), metallic=0.4, roughness=0.3, emissive=(0.1, 0.4, 0.95), emissive_strength=0.4)
+bind = box(0.07, 0.18, 0.03, at=(-0.1, -0.05, 0.026)) | add(box(0.07, 0.18, 0.03), at=(0.1, -0.05, 0.026))
+  | mat("jump_bind", color=(0.1, 0.11, 0.14), metallic=0.7, roughness=0.35)

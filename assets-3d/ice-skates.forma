@@ -1,0 +1,8 @@
+# ALPEN Patins Termicos - botas com laminas brilhantes (vapor via particulas no jogo)
+def boot(x) = box(0.09, 0.30, 0.10, at=(x, 0, 0.15)) | bevel(vertical, 0.03, segs=2) | add(box(0.085, 0.10, 0.20), at=(x, -0.09, 0.2)) | add(box(0.09, 0.30, 0.04), at=(x, 0, 0.08))
+boot_l = boot(-0.07) | mat("skate_leather", color=(0.9, 0.9, 0.93), metallic=0.1, roughness=0.5)
+boot_r = boot(0.07) | mat("skate_leather", color=(0.9, 0.9, 0.93), metallic=0.1, roughness=0.5)
+holder = box(0.016, 0.28, 0.06, at=(-0.07, 0, 0.04)) | add(box(0.016, 0.28, 0.06), at=(0.07, 0, 0.04))
+  | mat("skate_holder", color=(0.15, 0.16, 0.2), metallic=0.8, roughness=0.3)
+blades = box(0.008, 0.40, 0.03, at=(-0.07, 0, 0.0)) | add(box(0.008, 0.40, 0.03), at=(0.07, 0, 0.0))
+  | mat("thermal_blade", color=(1.0, 0.45, 0.35), metallic=0.95, roughness=0.12, emissive=(1.0, 0.3, 0.2), emissive_strength=1.2)

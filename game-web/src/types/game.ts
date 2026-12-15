@@ -8,6 +8,8 @@ export type WeatherType = 'sol' | 'neve-firme' | 'nevasca';
 
 export type MountainSectorId = 'resort' | 'zigzag' | 'park' | 'glacier' | 'ridge';
 
+export type SpotifyStyleId = 'deep-house' | 'house' | 'funk' | 'hoodtrap';
+
 export type GraphicsPreset = 'ultra4k' | 'ultra' | 'alto' | 'medio' | 'baixo' | 'potato';
 
 export type EquipmentCategory = 'ski' | 'snowboard' | 'splitboard' | 'hover';
@@ -114,6 +116,8 @@ export interface SessionState {
   preferredTime: TimeOfDay;
   preferredWeather: WeatherType;
   preferredSector: MountainSectorId;
+  preferredMusicStyle: SpotifyStyleId;
+  preferredPlaylistId: string;
 }
 
 export interface InputState {

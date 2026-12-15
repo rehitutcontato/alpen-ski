@@ -9,8 +9,14 @@ import { SpotifyDock } from './components/SpotifyDock';
 import { TopCommandBar } from './components/TopCommandBar';
 import { TutorialModal } from './components/TutorialModal';
 import { getApparelById, getEquipmentById } from './data/catalog';
+import {
+  getSpotifyPlaylistById,
+  getSpotifyStyleMeta,
+  SpotifyPlaylistItem,
+} from './data/spotifyCatalog';
 import { AlpenEngine } from './engine/AlpenEngine';
 import { AudioEngine } from './engine/AudioEngine';
+import { CustomSpotifyTarget, useSpotifyPlayer } from './hooks/useSpotifyPlayer';
 import {
   applyHonorAward,
   clearSession,
@@ -24,6 +30,7 @@ import {
   MountainSectorId,
   RunConfig,
   SessionState,
+  SpotifyStyleId,
   TelemetrySnapshot,
   TimeOfDay,
   WeatherType,
@@ -92,6 +99,7 @@ export const App: React.FC = () => {
   const [armoryOpen, setArmoryOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [spotifyOpen, setSpotifyOpen] = useState(false);
+  const [customSpotify, setCustomSpotify] = useState<CustomSpotifyTarget | null>(null);
   const [iosGuideOpen, setIosGuideOpen] = useState(false);
   const [iosBannerDismissed, setIosBannerDismissed] = useState(() => {
     try {
@@ -113,6 +121,21 @@ export const App: React.FC = () => {
     if (typeof window === 'undefined') return false;
     return window.matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 0;
   });
+
+  const spotifyPlayer = useSpotifyPlayer({
+    playlistId: session.preferredPlaylistId,
+    customTarget: customSpotify,
+    muted: session.audio.muted,
+  });
+
+  const activeStyleMeta = useMemo(
+    () => getSpotifyStyleMeta(session.preferredMusicStyle),
+    [session.preferredMusicStyle]
+  );
+  const activePlaylist = useMemo(
+    () => getSpotifyPlaylistById(session.preferredPlaylistId),
+    [session.preferredPlaylistId]
+  );
 
   const platform = useMemo(() => detectPlatformInfo(), []);
   const stageRef = useRef<HTMLDivElement | null>(null);
@@ -288,11 +311,58 @@ export const App: React.FC = () => {
     setPaused(false);
     setPortraitDismissed(false);
     setWebglLost(false);
+    setCustomSpotify(null);
     const fresh = clearSession();
     setSession(fresh);
     setSettingsOpen(false);
     setArmoryOpen(false);
   };
+
+  const handleSelectMusicStyle = useCallback(
+    (style: SpotifyStyleId) => {
+      const meta = getSpotifyStyleMeta(style);
+      setCustomSpotify(null);
+      updateAndSave((prev) => ({
+        ...prev,
+        preferredMusicStyle: style,
+        preferredPlaylistId: meta.defaultPlaylistId,
+        audio: prev.audio.muted ? { ...prev.audio, muted: false } : prev.audio,
+      }));
+      if (sessionRef.current.audio.muted) {
+        audioEngineRef.current?.applySettings({ ...sessionRef.current.audio, muted: false });
+      }
+    },
+    [updateAndSave]
+  );
+
+  const handleSelectPlaylist = useCallback(
+    (playlist: SpotifyPlaylistItem) => {
+      setCustomSpotify(null);
+      updateAndSave((prev) => ({
+        ...prev,
+        preferredMusicStyle: playlist.style,
+        preferredPlaylistId: playlist.id,
+        audio: prev.audio.muted ? { ...prev.audio, muted: false } : prev.audio,
+      }));
+      if (sessionRef.current.audio.muted) {
+        audioEngineRef.current?.applySettings({ ...sessionRef.current.audio, muted: false });
+      }
+    },
+    [updateAndSave]
+  );
+
+  const handleToggleMusicPlay = useCallback(() => {
+    if (sessionRef.current.audio.muted) {
+      updateAndSave((prev) => {
+        const nextAudio = { ...prev.audio, muted: false };
+        audioEngineRef.current?.applySettings(nextAudio);
+        return { ...prev, audio: nextAudio };
+      });
+      spotifyPlayer.requestPlay();
+      return;
+    }
+    spotifyPlayer.togglePlay();
+  }, [spotifyPlayer, updateAndSave]);
 
   const handleEquipEquipment = (id: string) => {
     updateAndSave((prev) => ({ ...prev, equippedEquipmentId: id }));
@@ -313,6 +383,9 @@ export const App: React.FC = () => {
   const handleStartRun = (cfg: RunConfig) => {
     const audio = ensureAudio();
     void audio.unlockAndStart(sessionRef.current.audio);
+    if (isTouchDevice || sessionRef.current.graphics.previewTouchUI) {
+      setSpotifyOpen(false);
+    }
     pausedByIosGuideRef.current = false;
     setNewlyUnlocked([]);
     setPaused(false);
@@ -511,6 +584,9 @@ export const App: React.FC = () => {
             session={session}
             inRun={false}
             spotifyOpen={spotifyOpen}
+            musicStyleLabel={customSpotify ? 'Custom' : activeStyleMeta.shortLabel}
+            musicPlaying={spotifyPlayer.isPlaying}
+            musicBlocked={spotifyPlayer.status === 'blocked'}
             isStandalone={platform.isStandalone}
             showFullscreenBtn={showFullscreenBtn}
             isFullscreen={isFullscreen}
@@ -524,6 +600,9 @@ export const App: React.FC = () => {
           <ModeSelectHub
             session={session}
             iosInstallBanner={iosInstallBanner}
+            musicPlaying={spotifyPlayer.isPlaying}
+            musicStatus={spotifyPlayer.status}
+            customMusicLabel={customSpotify?.label ?? null}
             onUpdatePlayerName={(name) =>
               updateAndSave((prev) => ({ ...prev, playerName: name }))
             }
@@ -537,6 +616,10 @@ export const App: React.FC = () => {
             onUpdateSector={(sector: MountainSectorId) =>
               updateAndSave((prev) => ({ ...prev, preferredSector: sector }))
             }
+            onSelectMusicStyle={handleSelectMusicStyle}
+            onSelectPlaylist={handleSelectPlaylist}
+            onToggleMusicPlay={handleToggleMusicPlay}
+            onOpenSpotifyDeck={() => setSpotifyOpen(true)}
             onStartRun={handleStartRun}
             onOpenArmory={() => setArmoryOpen(true)}
           />
@@ -559,6 +642,13 @@ export const App: React.FC = () => {
             isFullscreen={isFullscreen}
             webglLost={webglLost}
             newlyUnlocked={newlyUnlocked}
+            activeMusicStyle={session.preferredMusicStyle}
+            activeMusicStyleLabel={customSpotify ? 'Custom' : activeStyleMeta.shortLabel}
+            activePlaylistTitle={customSpotify ? customSpotify.label : activePlaylist.title}
+            musicPlaying={spotifyPlayer.isPlaying}
+            onSelectMusicStyle={handleSelectMusicStyle}
+            onToggleMusicPlay={handleToggleMusicPlay}
+            onOpenSpotifyDeck={() => setSpotifyOpen((v) => !v)}
             onTogglePause={handleTogglePause}
             onToggleCamera={handleToggleCamera}
             onToggleMute={handleToggleMute}
@@ -598,7 +688,25 @@ export const App: React.FC = () => {
       />
 
       <SpotifyDock
-        open={spotifyOpen && !showTouchControls}
+        open={spotifyOpen && (!showTouchControls || paused)}
+        activeStyle={session.preferredMusicStyle}
+        activePlaylist={activePlaylist}
+        customTarget={customSpotify}
+        muted={session.audio.muted}
+        player={spotifyPlayer}
+        onSelectStyle={handleSelectMusicStyle}
+        onSelectPlaylist={handleSelectPlaylist}
+        onLoadCustom={(target) => {
+          setCustomSpotify(target);
+          if (sessionRef.current.audio.muted) {
+            updateAndSave((prev) => ({
+              ...prev,
+              audio: { ...prev.audio, muted: false },
+            }));
+          }
+        }}
+        onClearCustom={() => setCustomSpotify(null)}
+        onTogglePlay={handleToggleMusicPlay}
         onClose={() => setSpotifyOpen(false)}
       />
 

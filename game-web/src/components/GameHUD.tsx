@@ -3,10 +3,12 @@ import {
   AlertTriangle,
   Award,
   Camera,
+  Disc3,
   Gamepad2,
   Home,
   Maximize2,
   Minimize2,
+  Music,
   Pause,
   Play,
   RotateCcw,
@@ -18,7 +20,8 @@ import {
   Zap,
 } from 'lucide-react';
 import { GRAPHICS_PRESETS } from '../data/catalog';
-import { GraphicsPreset, RunConfig, TelemetrySnapshot } from '../types/game';
+import { SPOTIFY_STYLES } from '../data/spotifyCatalog';
+import { GraphicsPreset, RunConfig, SpotifyStyleId, TelemetrySnapshot } from '../types/game';
 
 interface GameHUDProps {
   telemetry: TelemetrySnapshot;
@@ -33,6 +36,13 @@ interface GameHUDProps {
   isFullscreen?: boolean;
   webglLost?: boolean;
   newlyUnlocked: string[];
+  activeMusicStyle: SpotifyStyleId;
+  activeMusicStyleLabel: string;
+  activePlaylistTitle: string;
+  musicPlaying: boolean;
+  onSelectMusicStyle: (style: SpotifyStyleId) => void;
+  onToggleMusicPlay: () => void;
+  onOpenSpotifyDeck: () => void;
   onTogglePause: () => void;
   onToggleCamera: () => void;
   onToggleMute: () => void;
@@ -56,6 +66,13 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(
     isFullscreen = false,
     webglLost = false,
     newlyUnlocked,
+    activeMusicStyle,
+    activeMusicStyleLabel,
+    activePlaylistTitle,
+    musicPlaying,
+    onSelectMusicStyle,
+    onToggleMusicPlay,
+    onOpenSpotifyDeck,
     onTogglePause,
     onToggleCamera,
     onToggleMute,
@@ -231,6 +248,22 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(
                 >
                   {telemetry.fps} FPS
                 </span>
+              )}
+              {!touchVisible && (
+                <button
+                  type="button"
+                  className="hud-action-btn"
+                  onClick={onOpenSpotifyDeck}
+                  title={`Spotify Sound Deck · ${activeMusicStyleLabel}`}
+                  aria-label={`Abrir Spotify Sound Deck (${activeMusicStyleLabel})`}
+                >
+                  <Music size={14} aria-hidden="true" />
+                  <span
+                    className={`music-live-dot ${muted ? 'is-paused' : musicPlaying ? 'is-playing' : 'is-paused'}`}
+                    aria-hidden="true"
+                  />
+                  <span className="hud-action-label">{activeMusicStyleLabel}</span>
+                </button>
               )}
               <button
                 type="button"
@@ -466,6 +499,69 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(
                 </div>
               </div>
               <div className="modal-body" style={{ gap: 10 }}>
+                <div className="pause-music-strip">
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 7, minWidth: 0 }}>
+                      <Disc3
+                        size={14}
+                        color="var(--accent-ice)"
+                        className={musicPlaying && !muted ? 'spotify-disc-spin' : ''}
+                        aria-hidden="true"
+                      />
+                      <span
+                        style={{
+                          fontSize: '0.78rem',
+                          fontWeight: 600,
+                          color: 'var(--ink)',
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                          whiteSpace: 'nowrap',
+                        }}
+                      >
+                        {activePlaylistTitle}
+                      </span>
+                    </div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
+                      <button
+                        type="button"
+                        className="alpen-btn alpen-btn-icon"
+                        style={{ minWidth: 30, minHeight: 30, padding: 0 }}
+                        data-music-ignore-unlock="true"
+                        onClick={onToggleMusicPlay}
+                        title={musicPlaying && !muted ? 'Pausar música' : 'Tocar música'}
+                        aria-label={musicPlaying && !muted ? 'Pausar música' : 'Tocar música'}
+                      >
+                        {musicPlaying && !muted ? (
+                          <Pause size={12} aria-hidden="true" />
+                        ) : (
+                          <Play size={12} aria-hidden="true" />
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        className="alpen-btn"
+                        style={{ minHeight: 30, padding: '3px 8px', fontSize: '0.72rem' }}
+                        onClick={onOpenSpotifyDeck}
+                      >
+                        Deck
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="soundtrack-style-grid" role="group" aria-label="Estilo de música">
+                    {SPOTIFY_STYLES.map((st) => (
+                      <button
+                        key={st.id}
+                        type="button"
+                        className={`soundtrack-style-chip ${activeMusicStyle === st.id ? 'is-active' : ''}`}
+                        onClick={() => onSelectMusicStyle(st.id)}
+                      >
+                        {st.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
                 <button
                   type="button"
                   className="alpen-btn alpen-btn-primary"

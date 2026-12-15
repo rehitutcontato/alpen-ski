@@ -4,6 +4,14 @@ import {
   EQUIPMENT_CATALOG,
   GRAPHICS_PRESETS,
 } from '../data/catalog';
+import {
+  DEFAULT_SPOTIFY_PLAYLIST_ID,
+  DEFAULT_SPOTIFY_STYLE,
+  getSpotifyPlaylistById,
+  isValidSpotifyStyle,
+  resolveInitialSpotifyFromUrl,
+  SPOTIFY_PLAYLISTS,
+} from '../data/spotifyCatalog';
 import { detectHardwareProfile } from '../engine/HardwareProfile';
 import { GraphicsPreset, LeaderboardEntry, MissionId, SessionState } from '../types/game';
 
@@ -11,6 +19,7 @@ const SESSION_KEY = 'alpen_session_v1';
 
 export function createInitialSession(): SessionState {
   const hw = detectHardwareProfile();
+  const urlMusic = resolveInitialSpotifyFromUrl();
   return {
     playerName: 'Piloto Alpino',
     honorPoints: 0,
@@ -37,17 +46,21 @@ export function createInitialSession(): SessionState {
     preferredTime: 'dia',
     preferredWeather: 'sol',
     preferredSector: 'resort',
+    preferredMusicStyle: urlMusic?.style ?? DEFAULT_SPOTIFY_STYLE,
+    preferredPlaylistId: urlMusic?.playlistId ?? DEFAULT_SPOTIFY_PLAYLIST_ID,
   };
 }
 
 const VALID_SECTORS = new Set(['resort', 'zigzag', 'park', 'glacier', 'ridge']);
+const VALID_PLAYLIST_IDS = new Set(SPOTIFY_PLAYLISTS.map((p) => p.id));
 
 export function loadSession(): SessionState {
   try {
-    const raw = window.sessionStorage.getItem(SESSION_KEY);
-    if (!raw) return createInitialSession();
-    const parsed = JSON.parse(raw) as Partial<SessionState>;
     const base = createInitialSession();
+    const urlMusic = resolveInitialSpotifyFromUrl();
+    const raw = window.sessionStorage.getItem(SESSION_KEY);
+    if (!raw) return base;
+    const parsed = JSON.parse(raw) as Partial<SessionState>;
     const rawPreset = parsed.graphics?.preset;
     const validPreset: GraphicsPreset =
       rawPreset && rawPreset in GRAPHICS_PRESETS ? rawPreset : base.graphics.preset;
@@ -55,10 +68,25 @@ export function loadSession(): SessionState {
       parsed.preferredSector && VALID_SECTORS.has(parsed.preferredSector)
         ? parsed.preferredSector
         : base.preferredSector;
+
+    const validPlaylistId = urlMusic
+      ? urlMusic.playlistId
+      : parsed.preferredPlaylistId && VALID_PLAYLIST_IDS.has(parsed.preferredPlaylistId)
+        ? parsed.preferredPlaylistId
+        : base.preferredPlaylistId;
+
+    const validMusicStyle = urlMusic
+      ? urlMusic.style
+      : isValidSpotifyStyle(parsed.preferredMusicStyle)
+        ? parsed.preferredMusicStyle
+        : getSpotifyPlaylistById(validPlaylistId).style;
+
     return {
       ...base,
       ...parsed,
       preferredSector: validSector,
+      preferredMusicStyle: validMusicStyle,
+      preferredPlaylistId: validPlaylistId,
       graphics: {
         ...base.graphics,
         ...(parsed.graphics ?? {}),

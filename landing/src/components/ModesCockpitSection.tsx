@@ -64,10 +64,10 @@ export function ModesCockpitSection({
                   </span>
                 </div>
 
-                <h3 className="cell-title">Trilha House integrada ao cockpit</h3>
+                <h3 className="cell-title">Trilha House, Funk & Hoodtrap no cockpit</h3>
                 <p className="cell-copy">
-                  Conecte sua conta via OAuth PKCE ou dispare a curadoria House
-                  direto no jogo com mixagem equilibrada contra o som dos esquis.
+                  Inicia automaticamente em Deep House ao abrir o jogo. Escolha o
+                  estilo que combina com a sua linha e alterne sem cortar a descida.
                 </p>
 
                 <div className="mt-5 flex flex-col gap-2">
@@ -101,7 +101,10 @@ export function ModesCockpitSection({
                 <span className="text-[var(--ink-muted)]">
                   {activeTrack.vibe}
                 </span>
-                <a href="/play/" className="quiet-link shrink-0 text-[var(--ink)]">
+                <a
+                  href={`/play/?style=${activeTrack.style}`}
+                  className="quiet-link shrink-0 text-[var(--ink)]"
+                >
                   Abrir no jogo
                   <ArrowUpRight size={14} aria-hidden="true" />
                 </a>

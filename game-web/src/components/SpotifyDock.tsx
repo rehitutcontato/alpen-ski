@@ -1,216 +1,294 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { Disc3, ExternalLink, Minimize2, Music, Play, X } from 'lucide-react';
+import React, { useState } from 'react';
+import {
+  Disc3,
+  ExternalLink,
+  Maximize2,
+  Minimize2,
+  Music,
+  Pause,
+  Play,
+  X,
+} from 'lucide-react';
+import {
+  getPlaylistsByStyle,
+  parseSpotifyInput,
+  SPOTIFY_STYLES,
+  SpotifyPlaylistItem,
+} from '../data/spotifyCatalog';
+import { CustomSpotifyTarget, SpotifyPlayerState } from '../hooks/useSpotifyPlayer';
+import { SpotifyStyleId } from '../types/game';
 
 interface SpotifyDockProps {
   open: boolean;
+  activeStyle: SpotifyStyleId;
+  activePlaylist: SpotifyPlaylistItem;
+  customTarget: CustomSpotifyTarget | null;
+  muted: boolean;
+  player: SpotifyPlayerState;
+  onSelectStyle: (style: SpotifyStyleId) => void;
+  onSelectPlaylist: (playlist: SpotifyPlaylistItem) => void;
+  onLoadCustom: (target: CustomSpotifyTarget) => void;
+  onClearCustom: () => void;
+  onTogglePlay: () => void;
   onClose: () => void;
 }
 
-const HOUSE_PLAYLISTS = [
-  {
-    label: "Alpine House · 'You're In My System' Vibe",
-    uri: 'spotify:playlist:37i9dQZF1DXa8NOEUWPn9W',
-    embedUrl:
-      'https://open.spotify.com/embed/playlist/37i9dQZF1DXa8NOEUWPn9W?utm_source=generator&theme=0',
-  },
-  {
-    label: 'Deep Glacier Electronic',
-    uri: 'spotify:playlist:37i9dQZF1DX6J5NfMJS675',
-    embedUrl:
-      'https://open.spotify.com/embed/playlist/37i9dQZF1DX6J5NfMJS675?utm_source=generator&theme=0',
-  },
-  {
-    label: 'Night Carving Melodic Techno',
-    uri: 'spotify:playlist:37i9dQZF1DXdLEN7aqioXM',
-    embedUrl:
-      'https://open.spotify.com/embed/playlist/37i9dQZF1DXdLEN7aqioXM?utm_source=generator&theme=0',
-  },
-];
-
-function parseSpotifyToEmbedUrl(raw: string): string | null {
-  const trimmed = raw.trim();
-  if (!trimmed) return null;
-  if (trimmed.startsWith('spotify:')) {
-    const parts = trimmed.split(':');
-    if (parts.length >= 3) {
-      return `https://open.spotify.com/embed/${parts[1]}/${parts[2]}?utm_source=generator&theme=0`;
-    }
-  }
-  const match = trimmed.match(/open\.spotify\.com\/(track|album|playlist|episode)\/([a-zA-Z0-9]+)/);
-  if (match) {
-    return `https://open.spotify.com/embed/${match[1]}/${match[2]}?utm_source=generator&theme=0`;
-  }
-  return null;
-}
-
-declare global {
-  interface Window {
-    onSpotifyIframeApiReady?: (IFrameAPI: {
-      createController: (
-        el: HTMLElement,
-        opts: { uri: string; width: string; height: string },
-        cb: (controller: { loadUri: (uri: string) => void; destroy?: () => void }) => void
-      ) => void;
-    }) => void;
-    __alpenSpotifyAPI?: {
-      createController: (
-        el: HTMLElement,
-        opts: { uri: string; width: string; height: string },
-        cb: (controller: { loadUri: (uri: string) => void; destroy?: () => void }) => void
-      ) => void;
-    };
-  }
-}
-
-export const SpotifyDock: React.FC<SpotifyDockProps> = ({ open, onClose }) => {
-  const [selectedIdx, setSelectedIdx] = useState(0);
-  const [customUrl, setCustomUrl] = useState('');
-  const [embedFallbackUrl, setEmbedFallbackUrl] = useState(HOUSE_PLAYLISTS[0].embedUrl);
+export const SpotifyDock: React.FC<SpotifyDockProps> = ({
+  open,
+  activeStyle,
+  activePlaylist,
+  customTarget,
+  muted,
+  player,
+  onSelectStyle,
+  onSelectPlaylist,
+  onLoadCustom,
+  onClearCustom,
+  onTogglePlay,
+  onClose,
+}) => {
   const [minimized, setMinimized] = useState(false);
-  const [apiReady, setApiReady] = useState(false);
+  const [customUrl, setCustomUrl] = useState('');
+  const [inputError, setInputError] = useState<string | null>(null);
 
-  const hostRef = useRef<HTMLDivElement | null>(null);
-  const controllerRef = useRef<{ loadUri: (uri: string) => void } | null>(null);
-
-  useEffect(() => {
-    if (!open) return;
-
-    if (!document.getElementById('spotify-iframe-api-script')) {
-      const script = document.createElement('script');
-      script.id = 'spotify-iframe-api-script';
-      script.src = 'https://open.spotify.com/embed/iframe-api/v1';
-      script.async = true;
-      document.body.appendChild(script);
-    }
-
-    const prevReady = window.onSpotifyIframeApiReady;
-    window.onSpotifyIframeApiReady = (IFrameAPI) => {
-      window.__alpenSpotifyAPI = IFrameAPI;
-      setApiReady(true);
-      prevReady?.(IFrameAPI);
-    };
-
-    if (window.__alpenSpotifyAPI) {
-      setApiReady(true);
-    }
-  }, [open]);
-
-  useEffect(() => {
-    if (!open || !apiReady || !hostRef.current || !window.__alpenSpotifyAPI) return;
-    if (controllerRef.current) return;
-
-    try {
-      window.__alpenSpotifyAPI.createController(
-        hostRef.current,
-        {
-          uri: HOUSE_PLAYLISTS[selectedIdx].uri,
-          width: '100%',
-          height: '152',
-        },
-        (ctrl) => {
-          controllerRef.current = ctrl;
-        }
-      );
-    } catch {
-      // Fallback iframe handles rendering
-    }
-  }, [open, apiReady, selectedIdx]);
-
-  if (!open) return null;
-
-  const selectPlaylist = (idx: number) => {
-    setSelectedIdx(idx);
-    const p = HOUSE_PLAYLISTS[idx];
-    setEmbedFallbackUrl(p.embedUrl);
-    controllerRef.current?.loadUri(p.uri);
-  };
+  const stylePlaylists = getPlaylistsByStyle(activeStyle);
+  const pkceConfigured = Boolean(import.meta.env.VITE_SPOTIFY_CLIENT_ID);
 
   const handleLoadCustom = (e: React.FormEvent) => {
     e.preventDefault();
-    const url = parseSpotifyToEmbedUrl(customUrl);
-    if (url) {
-      setEmbedFallbackUrl(url);
-      if (customUrl.startsWith('spotify:')) {
-        controllerRef.current?.loadUri(customUrl.trim());
-      } else {
-        const m = customUrl.match(/open\.spotify\.com\/(track|album|playlist)\/([a-zA-Z0-9]+)/);
-        if (m) controllerRef.current?.loadUri(`spotify:${m[1]}:${m[2]}`);
-      }
+    const parsed = parseSpotifyInput(customUrl);
+    if (!parsed) {
+      setInputError('Cole um link open.spotify.com ou URI spotify: válido.');
+      return;
     }
+    setInputError(null);
+    onLoadCustom(parsed);
   };
 
-  const pkceConfigured = Boolean(import.meta.env.VITE_SPOTIFY_CLIENT_ID);
+  let statusText = 'Carregando...';
+  let statusTone = 'is-idle';
+  if (muted) {
+    statusText = 'Mutado';
+    statusTone = 'is-paused';
+  } else if (player.isPlaying) {
+    statusText = 'Tocando';
+    statusTone = 'is-playing';
+  } else if (player.status === 'blocked') {
+    statusText = 'Toque p/ tocar';
+    statusTone = 'is-blocked';
+  } else if (player.status === 'paused') {
+    statusText = 'Pausado';
+    statusTone = 'is-paused';
+  } else if (player.status === 'fallback') {
+    statusText = 'Embed ativo';
+    statusTone = 'is-blocked';
+  }
+
+  const activeTitle = customTarget ? customTarget.label : activePlaylist.title;
+  const openSpotifyHref = customTarget ? customTarget.openUrl : activePlaylist.openUrl;
+  const isBackgroundEmbed = !open || minimized;
 
   return (
     <aside
-      className="alpen-panel"
-      style={{
-        position: 'fixed',
-        right: 'max(14px, env(safe-area-inset-right))',
-        bottom: 'max(14px, env(safe-area-inset-bottom))',
-        width: minimized ? 250 : 'min(350px, calc(100vw - 28px))',
-        zIndex: 55,
-        padding: 12,
-        display: 'flex',
-        flexDirection: 'column',
-        gap: 10,
-        borderColor: 'var(--border-strong)',
-      }}
+      className={`spotify-dock ${open ? 'is-open alpen-panel' : 'is-background'} ${minimized ? 'is-minimized' : ''}`}
+      data-music-state={muted ? 'muted' : player.status}
+      data-music-style={activeStyle}
+      data-music-playlist={activePlaylist.id}
+      aria-label="Spotify Sound Deck"
+      aria-hidden={!open}
     >
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <Disc3 size={15} color="var(--accent-ice)" aria-hidden="true" />
-          <span style={{ fontWeight: 600, fontSize: '0.84rem' }}>Spotify House Deck</span>
-        </div>
-        <div style={{ display: 'flex', gap: 4 }}>
-          <button
-            type="button"
-            className="alpen-btn alpen-btn-icon"
-            style={{ minWidth: 30, minHeight: 30, padding: 0 }}
-            onClick={() => setMinimized((m) => !m)}
-            title={minimized ? 'Expandir' : 'Minimizar'}
-            aria-label={minimized ? 'Expandir Spotify' : 'Minimizar Spotify'}
-          >
-            <Minimize2 size={13} aria-hidden="true" />
-          </button>
-          <button
-            type="button"
-            className="alpen-btn alpen-btn-icon"
-            style={{ minWidth: 30, minHeight: 30, padding: 0 }}
-            onClick={onClose}
-            title="Fechar"
-            aria-label="Fechar Spotify"
-          >
-            <X size={13} aria-hidden="true" />
-          </button>
-        </div>
-      </div>
-
-      {!minimized && (
-        <>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
-            {HOUSE_PLAYLISTS.map((pl, idx) => (
-              <button
-                key={pl.uri}
-                type="button"
-                className={`alpen-btn ${selectedIdx === idx ? 'alpen-btn-primary' : ''}`}
-                style={{ justifyContent: 'flex-start', minHeight: 34, padding: '6px 10px', fontSize: '0.78rem' }}
-                onClick={() => selectPlaylist(idx)}
-              >
-                <Play size={11} aria-hidden="true" />
-                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                  {pl.label}
-                </span>
-              </button>
-            ))}
+      {open && (
+        <div className="spotify-dock__header">
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+            <Disc3
+              size={16}
+              color="var(--accent-ice)"
+              className={player.isPlaying && !muted ? 'spotify-disc-spin' : ''}
+              aria-hidden="true"
+            />
+            <span style={{ fontWeight: 600, fontSize: '0.84rem', whiteSpace: 'nowrap' }}>
+              Spotify Sound Deck
+            </span>
+            <span className={`spotify-status-pill ${statusTone}`}>{statusText}</span>
           </div>
 
+          <div style={{ display: 'flex', gap: 4, flexShrink: 0 }}>
+            <button
+              type="button"
+              className="alpen-btn alpen-btn-icon"
+              style={{ minWidth: 32, minHeight: 32, padding: 0 }}
+              data-music-ignore-unlock="true"
+              onClick={onTogglePlay}
+              title={player.isPlaying && !muted ? 'Pausar música' : 'Tocar música'}
+              aria-label={player.isPlaying && !muted ? 'Pausar música' : 'Tocar música'}
+            >
+              {player.isPlaying && !muted ? (
+                <Pause size={13} aria-hidden="true" />
+              ) : (
+                <Play size={13} aria-hidden="true" />
+              )}
+            </button>
+            <button
+              type="button"
+              className="alpen-btn alpen-btn-icon"
+              style={{ minWidth: 32, minHeight: 32, padding: 0 }}
+              onClick={() => setMinimized((m) => !m)}
+              title={minimized ? 'Expandir' : 'Minimizar'}
+              aria-label={minimized ? 'Expandir Spotify' : 'Minimizar Spotify'}
+            >
+              {minimized ? (
+                <Maximize2 size={13} aria-hidden="true" />
+              ) : (
+                <Minimize2 size={13} aria-hidden="true" />
+              )}
+            </button>
+            <button
+              type="button"
+              className="alpen-btn alpen-btn-icon"
+              style={{ minWidth: 32, minHeight: 32, padding: 0 }}
+              onClick={onClose}
+              title="Minimizar para segundo plano (música continua)"
+              aria-label="Fechar janela Spotify"
+            >
+              <X size={13} aria-hidden="true" />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {open && minimized && (
+        <div className="spotify-dock__mini-meta">
+          <span
+            style={{
+              fontSize: '0.78rem',
+              fontWeight: 600,
+              color: 'var(--ink)',
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+              whiteSpace: 'nowrap',
+            }}
+          >
+            {activeTitle}
+          </span>
+          <span style={{ fontSize: '0.7rem', color: 'var(--ink-dim)', flexShrink: 0 }}>
+            {activePlaylist.bpm}
+          </span>
+        </div>
+      )}
+
+      {open && !minimized && (
+        <div className="spotify-dock__body custom-scroll">
+          {/* Style Tabs */}
+          <div className="soundtrack-style-grid" role="tablist" aria-label="Estilos musicais">
+            {SPOTIFY_STYLES.map((st) => {
+              const selected = !customTarget && activeStyle === st.id;
+              return (
+                <button
+                  key={st.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={selected}
+                  className={`soundtrack-style-chip ${selected ? 'is-active' : ''}`}
+                  onClick={() => onSelectStyle(st.id)}
+                >
+                  {st.label}
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Playlists for active style */}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+            {stylePlaylists.map((pl) => {
+              const isCurrent = !customTarget && activePlaylist.id === pl.id;
+              return (
+                <button
+                  key={pl.id}
+                  type="button"
+                  className={`spotify-playlist-row ${isCurrent ? 'is-active' : ''}`}
+                  onClick={() => onSelectPlaylist(pl)}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+                    <Play
+                      size={11}
+                      fill={isCurrent ? 'currentColor' : 'none'}
+                      style={{ flexShrink: 0, color: isCurrent ? 'var(--accent-ice)' : 'var(--ink-dim)' }}
+                      aria-hidden="true"
+                    />
+                    <div style={{ minWidth: 0, textAlign: 'left' }}>
+                      <div
+                        style={{
+                          fontSize: '0.79rem',
+                          fontWeight: 600,
+                          color: 'var(--ink)',
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                          whiteSpace: 'nowrap',
+                        }}
+                      >
+                        {pl.title}
+                      </div>
+                      <div
+                        style={{
+                          fontSize: '0.7rem',
+                          color: 'var(--ink-muted)',
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                          whiteSpace: 'nowrap',
+                        }}
+                      >
+                        {pl.subtitle}
+                      </div>
+                    </div>
+                  </div>
+                  <span
+                    className="tabular"
+                    style={{ fontSize: '0.7rem', color: 'var(--ink-dim)', flexShrink: 0 }}
+                  >
+                    {pl.bpm}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          {customTarget && (
+            <div
+              className="alpen-surface"
+              style={{
+                padding: '7px 10px',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 8,
+                fontSize: '0.75rem',
+                borderColor: 'var(--accent-ice-border)',
+              }}
+            >
+              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                Custom: <strong style={{ color: 'var(--accent-ice)' }}>{customTarget.label}</strong>
+              </span>
+              <button
+                type="button"
+                className="alpen-btn"
+                style={{ minHeight: 26, padding: '2px 8px', fontSize: '0.7rem' }}
+                onClick={onClearCustom}
+              >
+                Voltar p/ lista
+              </button>
+            </div>
+          )}
+
+          {/* Custom link / URI loader */}
           <form onSubmit={handleLoadCustom} style={{ display: 'flex', gap: 6 }}>
             <input
               className="alpen-input alpen-input--compact"
               placeholder="Cole link ou URI Spotify..."
               value={customUrl}
-              onChange={(e) => setCustomUrl(e.target.value)}
+              onChange={(e) => {
+                setCustomUrl(e.target.value);
+                if (inputError) setInputError(null);
+              }}
             />
             <button
               type="submit"
@@ -222,58 +300,64 @@ export const SpotifyDock: React.FC<SpotifyDockProps> = ({ open, onClose }) => {
             </button>
           </form>
 
-          <div
-            style={{
-              borderRadius: 3,
-              overflow: 'hidden',
-              background: '#0a0a0a',
-              border: '1px solid var(--border)',
-              minHeight: 152,
-            }}
-          >
-            {apiReady ? (
-              <div ref={hostRef} />
-            ) : (
-              <iframe
-                title="Spotify Alpine Deck"
-                src={embedFallbackUrl}
-                width="100%"
-                height="152"
-                style={{ border: 0, display: 'block' }}
-                allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture"
-                loading="lazy"
-              />
-            )}
-          </div>
+          {(inputError || player.errorMessage) && (
+            <div style={{ fontSize: '0.72rem', color: 'var(--status-amber)' }}>
+              {inputError || player.errorMessage}
+            </div>
+          )}
+        </div>
+      )}
 
-          <div
+      {/* Permanent Embed Shell — NEVER unmounted so audio plays uninterrupted across close/minimize/run */}
+      <div className={`spotify-embed-shell ${isBackgroundEmbed ? 'is-bg-audio' : ''}`}>
+        {player.apiFallback ? (
+          <iframe
+            title="Spotify Sound Deck"
+            src={player.fallbackEmbedUrl}
+            width="100%"
+            height="152"
+            style={{ border: 0, display: 'block' }}
+            allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture"
+          />
+        ) : (
+          <div ref={player.embedHostRef} className="spotify-embed-host" />
+        )}
+      </div>
+
+      {open && !minimized && (
+        <div
+          style={{
+            fontSize: '0.71rem',
+            color: 'var(--ink-dim)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 6,
+            paddingTop: 2,
+          }}
+        >
+          <span>
+            {pkceConfigured
+              ? 'OAuth PKCE · áudio contínuo'
+              : 'Som contínuo mesmo com deck fechado'}
+          </span>
+          <a
+            href={openSpotifyHref}
+            target="_blank"
+            rel="noreferrer"
             style={{
-              fontSize: '0.72rem',
-              color: 'var(--ink-dim)',
-              display: 'flex',
+              color: 'var(--accent-ice)',
+              display: 'inline-flex',
               alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: 6,
+              gap: 3,
+              textDecoration: 'none',
+              flexShrink: 0,
             }}
           >
-            <span>{pkceConfigured ? 'OAuth PKCE habilitado' : 'Embed IFrame ativo'}</span>
-            <a
-              href="https://open.spotify.com"
-              target="_blank"
-              rel="noreferrer"
-              style={{
-                color: 'var(--accent-ice)',
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 3,
-                textDecoration: 'none',
-              }}
-            >
-              <span>Abrir app</span>
-              <ExternalLink size={10} aria-hidden="true" />
-            </a>
-          </div>
-        </>
+            <span>Abrir Spotify</span>
+            <ExternalLink size={10} aria-hidden="true" />
+          </a>
+        </div>
       )}
     </aside>
   );

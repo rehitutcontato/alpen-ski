@@ -1967,6 +1967,291 @@ button {
   }
 }
 
+/* ==========================================================================
+   Spotify Sound Deck & Persistent Soundtrack Controls
+   ========================================================================== */
+.music-live-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  flex-shrink: 0;
+  background-color: var(--ink-dim);
+  transition: background-color 180ms var(--ease-out-expo);
+}
+
+.music-live-dot.is-playing {
+  background-color: var(--status-ok);
+  box-shadow: 0 0 6px rgba(94, 194, 153, 0.65);
+}
+
+.music-live-dot.is-blocked {
+  background-color: var(--accent-ice);
+}
+
+.music-live-dot.is-paused {
+  background-color: var(--ink-dim);
+}
+
+.spotify-status-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 0.68rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  border: 1px solid var(--border-strong);
+  color: var(--ink-muted);
+  background-color: var(--bg);
+  white-space: nowrap;
+}
+
+.spotify-status-pill.is-playing {
+  border-color: rgba(94, 194, 153, 0.5);
+  background-color: var(--status-ok-soft);
+  color: var(--status-ok);
+}
+
+.spotify-status-pill.is-blocked {
+  border-color: var(--accent-ice-border);
+  background-color: var(--accent-ice-soft);
+  color: var(--accent-ice);
+}
+
+.spotify-status-pill.is-paused {
+  border-color: var(--border);
+  color: var(--ink-dim);
+}
+
+.spotify-disc-spin {
+  animation: spotifySpin 5s linear infinite;
+}
+
+@keyframes spotifySpin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.hub-soundtrack-card {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background-color: var(--bg);
+  padding: 11px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.soundtrack-style-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 1px;
+  background-color: var(--border);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+}
+
+.soundtrack-style-chip {
+  appearance: none;
+  border: none;
+  background-color: var(--bg-elevated);
+  color: var(--ink-muted);
+  min-height: 32px;
+  padding: 4px 5px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition:
+    background-color 150ms var(--ease-out-expo),
+    color 150ms var(--ease-out-expo);
+}
+
+.soundtrack-style-chip:hover {
+  background-color: var(--bg-surface);
+  color: var(--ink);
+}
+
+.soundtrack-style-chip.is-active {
+  background-color: rgba(156, 214, 245, 0.16);
+  color: var(--accent-ice);
+}
+
+.soundtrack-active-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 2px;
+}
+
+.soundtrack-submix-list {
+  display: inline-flex;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.soundtrack-submix-btn {
+  appearance: none;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background-color: var(--bg-surface);
+  color: var(--ink-muted);
+  padding: 3px 7px;
+  min-height: 26px;
+  font-size: 0.69rem;
+  font-weight: 600;
+}
+
+.soundtrack-submix-btn.is-active {
+  border-color: var(--accent-ice-border);
+  background-color: var(--accent-ice-soft);
+  color: var(--accent-ice);
+}
+
+.pause-music-strip {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background-color: var(--bg);
+  padding: 9px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.spotify-dock.is-open {
+  position: fixed;
+  right: max(14px, env(safe-area-inset-right));
+  bottom: max(14px, env(safe-area-inset-bottom));
+  width: min(370px, calc(100vw - 28px));
+  max-height: calc(
+    var(--app-height, 100dvh) - max(28px, env(safe-area-inset-top) + env(safe-area-inset-bottom))
+  );
+  z-index: 70;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  border-color: var(--border-strong);
+  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.55);
+}
+
+.spotify-dock.is-open.is-minimized {
+  width: min(285px, calc(100vw - 28px));
+  gap: 6px;
+}
+
+.spotify-dock.is-background {
+  position: fixed;
+  left: 0;
+  bottom: 0;
+  width: 0;
+  height: 0;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  pointer-events: none;
+  z-index: -1;
+}
+
+.spotify-dock__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.spotify-dock__mini-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 2px;
+}
+
+.spotify-dock__body {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  touch-action: pan-y;
+  min-height: 0;
+}
+
+.spotify-playlist-row {
+  appearance: none;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 10px;
+  min-height: 40px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background-color: var(--bg);
+  color: var(--ink);
+  transition:
+    border-color 150ms var(--ease-out-expo),
+    background-color 150ms var(--ease-out-expo);
+}
+
+.spotify-playlist-row:hover {
+  border-color: var(--border-hover);
+  background-color: var(--bg-surface);
+}
+
+.spotify-playlist-row.is-active {
+  border-color: var(--accent-ice-border);
+  background-color: #161c21;
+}
+
+.spotify-embed-shell {
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  background-color: #0a0a0a;
+  border: 1px solid var(--border);
+  min-height: 152px;
+  flex-shrink: 0;
+}
+
+.spotify-embed-host {
+  width: 100%;
+  min-height: 152px;
+}
+
+.spotify-embed-host iframe {
+  display: block;
+  width: 100%;
+  border: 0;
+}
+
+.spotify-embed-shell.is-bg-audio {
+  position: fixed;
+  left: 0;
+  bottom: 0;
+  width: min(300px, 100vw);
+  height: 152px;
+  opacity: 0.001;
+  pointer-events: none;
+  z-index: -1;
+  border: 0;
+}
+
+@media (max-width: 480px) {
+  .soundtrack-style-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

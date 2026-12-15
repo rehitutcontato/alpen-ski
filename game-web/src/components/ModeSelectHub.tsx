@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { CheckCircle2, Maximize2, Play, Radio, Shield, X } from 'lucide-react';
+import { CheckCircle2, Disc3, Maximize2, Music, Pause, Play, Radio, Shield, X } from 'lucide-react';
 import {
   ACADEMY_MISSIONS,
   ATMOSPHERE_CARDS,
@@ -8,12 +8,20 @@ import {
   MOUNTAIN_SECTORS,
 } from '../data/catalog';
 import {
+  getPlaylistsByStyle,
+  getSpotifyPlaylistById,
+  SPOTIFY_STYLES,
+  SpotifyPlaylistItem,
+} from '../data/spotifyCatalog';
+import { SpotifyPlaybackStatus } from '../hooks/useSpotifyPlayer';
+import {
   CompetitionSubEvent,
   GameMode,
   MissionId,
   MountainSectorId,
   RunConfig,
   SessionState,
+  SpotifyStyleId,
   TimeOfDay,
   WeatherType,
 } from '../types/game';
@@ -26,9 +34,16 @@ interface ModeSelectHubProps {
     onOpenGuide: () => void;
     onDismiss: () => void;
   } | null;
+  musicPlaying: boolean;
+  musicStatus: SpotifyPlaybackStatus;
+  customMusicLabel: string | null;
   onUpdatePlayerName: (name: string) => void;
   onUpdateEnvPrefs: (time: TimeOfDay, weather: WeatherType) => void;
   onUpdateSector: (sector: MountainSectorId) => void;
+  onSelectMusicStyle: (style: SpotifyStyleId) => void;
+  onSelectPlaylist: (playlist: SpotifyPlaylistItem) => void;
+  onToggleMusicPlay: () => void;
+  onOpenSpotifyDeck: () => void;
   onStartRun: (config: RunConfig) => void;
   onOpenArmory: () => void;
 }
@@ -97,9 +112,16 @@ function getBannerText(kind: BrowserKind): { title: string; body: string } {
 export const ModeSelectHub: React.FC<ModeSelectHubProps> = ({
   session,
   iosInstallBanner = null,
+  musicPlaying,
+  musicStatus,
+  customMusicLabel,
   onUpdatePlayerName,
   onUpdateEnvPrefs,
   onUpdateSector,
+  onSelectMusicStyle,
+  onSelectPlaylist,
+  onToggleMusicPlay,
+  onOpenSpotifyDeck,
   onStartRun,
   onOpenArmory,
 }) => {
@@ -111,6 +133,8 @@ export const ModeSelectHub: React.FC<ModeSelectHubProps> = ({
 
   const eq = getEquipmentById(session.equippedEquipmentId);
   const ap = getApparelById(session.equippedApparelId);
+  const activePlaylist = getSpotifyPlaylistById(session.preferredPlaylistId);
+  const stylePlaylists = getPlaylistsByStyle(session.preferredMusicStyle);
 
   const activeSector =
     MOUNTAIN_SECTORS.find((s) => s.id === session.preferredSector) ?? MOUNTAIN_SECTORS[0];
@@ -610,6 +634,138 @@ export const ModeSelectHub: React.FC<ModeSelectHubProps> = ({
                       </div>
                       <span style={{ fontSize: '0.74rem', color: 'var(--ink-dim)' }}>{ap.brand}</span>
                     </div>
+                  </div>
+                </div>
+
+                {/* Soundtrack Style Selector (Spotify Live Auto-Play) */}
+                <div className="hub-soundtrack-card">
+                  <div className="hub-section-label" style={{ marginBottom: 8 }}>
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                      <Disc3
+                        size={14}
+                        color="var(--accent-ice)"
+                        className={musicPlaying && !session.audio.muted ? 'spotify-disc-spin' : ''}
+                        aria-hidden="true"
+                      />
+                      <span>Trilha · Spotify</span>
+                    </span>
+
+                    <div style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                      <span
+                        className={`spotify-status-pill ${
+                          session.audio.muted
+                            ? 'is-paused'
+                            : musicPlaying
+                              ? 'is-playing'
+                              : musicStatus === 'blocked'
+                                ? 'is-blocked'
+                                : 'is-paused'
+                        }`}
+                      >
+                        {session.audio.muted
+                          ? 'Mutado'
+                          : musicPlaying
+                            ? 'Tocando'
+                            : musicStatus === 'blocked'
+                              ? 'Toque p/ tocar'
+                              : musicStatus === 'paused'
+                                ? 'Pausado'
+                                : 'Pronto'}
+                      </span>
+                      <button
+                        type="button"
+                        className="alpen-btn alpen-btn-icon"
+                        style={{ minWidth: 28, minHeight: 28, padding: 0 }}
+                        data-music-ignore-unlock="true"
+                        onClick={onToggleMusicPlay}
+                        title={musicPlaying && !session.audio.muted ? 'Pausar música' : 'Tocar música'}
+                        aria-label={musicPlaying && !session.audio.muted ? 'Pausar música' : 'Tocar música'}
+                      >
+                        {musicPlaying && !session.audio.muted ? (
+                          <Pause size={12} aria-hidden="true" />
+                        ) : (
+                          <Play size={12} aria-hidden="true" />
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        className="alpen-btn"
+                        style={{ minHeight: 28, padding: '3px 8px', fontSize: '0.72rem' }}
+                        onClick={onOpenSpotifyDeck}
+                      >
+                        <Music size={11} aria-hidden="true" />
+                        <span>Deck</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="soundtrack-style-grid" role="tablist" aria-label="Estilo musical da descida">
+                    {SPOTIFY_STYLES.map((st) => {
+                      const selected = !customMusicLabel && session.preferredMusicStyle === st.id;
+                      return (
+                        <button
+                          key={st.id}
+                          type="button"
+                          role="tab"
+                          aria-selected={selected}
+                          className={`soundtrack-style-chip ${selected ? 'is-active' : ''}`}
+                          onClick={() => onSelectMusicStyle(st.id)}
+                        >
+                          {st.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <div className="soundtrack-active-row">
+                    <div style={{ minWidth: 0 }}>
+                      <div
+                        style={{
+                          fontSize: '0.82rem',
+                          fontWeight: 600,
+                          color: 'var(--ink)',
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                          whiteSpace: 'nowrap',
+                        }}
+                      >
+                        {customMusicLabel ?? activePlaylist.title}
+                      </div>
+                      <div
+                        style={{
+                          fontSize: '0.72rem',
+                          color: 'var(--ink-muted)',
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                          whiteSpace: 'nowrap',
+                        }}
+                      >
+                        {customMusicLabel ? 'Link customizado no Deck' : `${activePlaylist.subtitle} · ${activePlaylist.bpm}`}
+                      </div>
+                    </div>
+
+                    {!customMusicLabel && stylePlaylists.length > 1 && (
+                      <div className="soundtrack-submix-list" role="group" aria-label="Playlists do estilo">
+                        {stylePlaylists.map((pl) => {
+                          const current = pl.id === activePlaylist.id;
+                          const shortTag =
+                            pl.id === '37i9dQZF1E8N5QCQcI1HGW'
+                              ? 'Slowed'
+                              : pl.title.split(' ')[0];
+                          return (
+                            <button
+                              key={pl.id}
+                              type="button"
+                              className={`soundtrack-submix-btn ${current ? 'is-active' : ''}`}
+                              onClick={() => onSelectPlaylist(pl)}
+                              title={`${pl.title} (${pl.bpm})`}
+                            >
+                              {shortTag}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
                   </div>
                 </div>
               </div>

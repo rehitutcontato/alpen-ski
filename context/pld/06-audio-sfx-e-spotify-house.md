@@ -19,15 +19,22 @@ Em vez de efeitos sintéticos artificiais, **ALPEN** utiliza 5 gravações MP3 r
 
 ---
 
-## 2. Integração Spotify House (`SpotifyDock.tsx`)
+## 2. Integração Spotify Sound Deck (`SpotifyDock.tsx` + `useSpotifyPlayer.ts`)
 
-Para entregar a atmosfera musical *House / Melodic Electronic* (inspirada na cadência hipnótica de *"You're In My System"*), o jogo traz um deck acoplável e discreto em estilo alumínio escovado.
+Para entregar trilha musical contínua desde a abertura do jogo (padrão *Deep House* inspirado em *"You Are In My System"* — Kerri Chandler), o simulador incorpora um **Spotify Sound Deck persistente** em estilo Obsidian Matte com 4 estilos musicais.
 
-### 2.1 Spotify Embed iFrame API (Padrão Zero-Config)
-- Carrega o script oficial `https://open.spotify.com/embed/iframe-api/v1` sob demanda.
-- Funciona **out-of-the-box** sem necessidade de `Client ID`, exibindo seletor rápido de playlists *House / Alpine Groove* pré-curadas e campo para colar qualquer URL/URI pública do Spotify (`open.spotify.com/playlist/...` ou `track/...`).
-- O jogador pode minimizar ou expandir o deck com um clique sem interromper a descida.
+### 2.1 Spotify Embed iFrame API Persistente (Padrão Zero-Config)
+- O hook [useSpotifyPlayer.ts](file:///home/antigravity/rehitutcontato/alpen-ski/game-web/src/hooks/useSpotifyPlayer.ts) carrega `https://open.spotify.com/embed/iframe-api/v1` imediatamente ao abrir `/play/` e isola o container alvo contra `replaceChild()` do script oficial no React 19.
+- Dispara `ctrl.play()` ao receber `ready` e desbloqueia automaticamente via `ctrl.resume()` no primeiro gesto em qualquer parte da página (sem exigir login nem abertura prévia do drawer).
+- O `<iframe>` permanece montado em segundo plano quando o usuário fecha/minimiza o deck ou inicia uma descida mobile touch, mantendo a música ininterrupta e permitindo troca de estilo pelo Hub, barra superior (`TopCommandBar`), HUD desktop ou modal de pausa (`GameHUD`).
 
-### 2.2 OAuth PKCE Opcional (`VITE_SPOTIFY_CLIENT_ID`)
-- Caso `import.meta.env.VITE_SPOTIFY_CLIENT_ID` esteja definido no ambiente de build, o `SpotifyDock.tsx` habilita fluxo **OAuth 2.0 PKCE** direto no cliente (sem expor *client secret*) para leitura de playlists do usuário conectado.
-- Quando a variável não está configurada, o componente exibe nota informativa limpa mantendo o Embed iFrame 100% operacional sem erros nem avisos bloqueantes.
+### 2.2 Catálogo Multi-Estilo (`spotifyCatalog.ts`)
+- **Deep House (padrão):** *Kerri Chandler Radio* (`37i9dQZF1E4nY78Cm6jkkf`)
+- **House:** *Startup Founder* (`28imzvy6NnvSXpQo3MLCo2`) & *Housewerk* (`37i9dQZF1DXa8NOEUWPn9W`)
+- **Funk:** *Party Funk Radio* (`37i9dQZF1E8L11cxdoptDe`)
+- **Hoodtrap:** *LARP MIX* (`5AXBZqcu0HJeWRi6lFNm8Y`) & *addiction - Slowed Radio* (`37i9dQZF1E8N5QCQcI1HGW`)
+- Aceita também qualquer URL (`open.spotify.com/...`, incluindo `/intl-*/` e links curtos `spotify.link`) ou URI `spotify:...`, com deep-link direto via `?style=` a partir da Landing Page e coordenação bidirecional com o botão global de Mute (`M`).
+
+### 2.3 OAuth PKCE Opcional (`VITE_SPOTIFY_CLIENT_ID`)
+- Caso `import.meta.env.VITE_SPOTIFY_CLIENT_ID` esteja definido no ambiente de build, o deck sinaliza o suporte complementar sem bloquear o funcionamento imediato do Embed iFrame.
+

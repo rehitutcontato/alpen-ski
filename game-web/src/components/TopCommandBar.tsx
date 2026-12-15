@@ -18,6 +18,9 @@ interface TopCommandBarProps {
   session: SessionState;
   inRun: boolean;
   spotifyOpen: boolean;
+  musicStyleLabel?: string;
+  musicPlaying?: boolean;
+  musicBlocked?: boolean;
   isStandalone?: boolean;
   showFullscreenBtn?: boolean;
   isFullscreen?: boolean;
@@ -33,6 +36,9 @@ export const TopCommandBar: React.FC<TopCommandBarProps> = ({
   session,
   inRun,
   spotifyOpen,
+  musicStyleLabel = 'Deep House',
+  musicPlaying = false,
+  musicBlocked = false,
   isStandalone = false,
   showFullscreenBtn = false,
   isFullscreen = false,
@@ -112,11 +118,23 @@ export const TopCommandBar: React.FC<TopCommandBarProps> = ({
           type="button"
           className={`alpen-btn ${spotifyOpen ? 'alpen-btn-primary' : ''}`}
           onClick={onToggleSpotify}
-          aria-label="Spotify House Deck"
-          title="Spotify House Deck"
+          aria-label={`Spotify Sound Deck (${musicStyleLabel})`}
+          title={`Spotify Sound Deck · ${musicStyleLabel}`}
         >
           <Music size={15} aria-hidden="true" />
-          <span className="nav-label">Música</span>
+          <span
+            className={`music-live-dot ${
+              session.audio.muted
+                ? 'is-paused'
+                : musicPlaying
+                  ? 'is-playing'
+                  : musicBlocked
+                    ? 'is-blocked'
+                    : 'is-paused'
+            }`}
+            aria-hidden="true"
+          />
+          <span className="nav-label">{musicStyleLabel}</span>
         </button>
 
         <button

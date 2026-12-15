@@ -48,6 +48,13 @@ export interface PhysicsState {
   abilityActive: boolean; // habilidade ativa neste frame
   abilityHeat: number; // 0..1 (Afterburner)
   abilityOverheated: boolean;
+  abilityEnergy: number; // 0..1 (lateral-dash)
+  abilityCooldownRatio: number; // 0..1 (1 = pronto)
+  gliding: boolean; // levitation / wind-wings no ar
+  glideRemainingRatio: number; // 0..1
+  dashTriggered: boolean; // edge 1 frame
+  dashPulseDirX: number; // -1, 0, +1
+  justSmashedObstacle: boolean; // edge 1 frame (snow-tank)
 }
 
 export class PhysicsEngine {
@@ -60,6 +67,8 @@ export class PhysicsEngine {
   private abilityCooldown = 0;
   private prevAbilityHeld = false;
   private startBoostUsed = false;
+  private glideTimeSec = 0;
+  private dashActiveTimer = 0;
 
   private get abilityId(): string | undefined {
     return this.equipment.ability?.id;
@@ -128,6 +137,13 @@ export class PhysicsEngine {
       abilityActive: false,
       abilityHeat: 0,
       abilityOverheated: false,
+      abilityEnergy: 1,
+      abilityCooldownRatio: 1,
+      gliding: false,
+      glideRemainingRatio: 1,
+      dashTriggered: false,
+      dashPulseDirX: 0,
+      justSmashedObstacle: false,
     };
   }
 
@@ -148,9 +164,18 @@ export class PhysicsEngine {
     this.abilityCooldown = 0;
     this.prevAbilityHeld = false;
     this.startBoostUsed = false;
+    this.glideTimeSec = 0;
+    this.dashActiveTimer = 0;
     this.state.abilityActive = false;
     this.state.abilityHeat = 0;
     this.state.abilityOverheated = false;
+    this.state.abilityEnergy = 1;
+    this.state.abilityCooldownRatio = 1;
+    this.state.gliding = false;
+    this.state.glideRemainingRatio = 1;
+    this.state.dashTriggered = false;
+    this.state.dashPulseDirX = 0;
+    this.state.justSmashedObstacle = false;
 
     this.state.pos.set(startX, startY, 0);
     this.state.vel.set(-Math.sin(startYaw) * 5.5, 0, -Math.cos(startYaw) * 5.5);
@@ -283,6 +308,9 @@ export class PhysicsEngine {
     s.lastLandedTrick = null;
     s.justLockedGrind = false;
     s.justExitedGrind = null;
+    s.dashTriggered = false;
+    s.dashPulseDirX = 0;
+    s.justSmashedObstacle = false;
     s.trauma = Math.max(0, s.trauma - dt * 1.45);
     s.justLandedImpact = Math.max(0, s.justLandedImpact - dt * 3.8);
     if (this.grindCooldown > 0) this.grindCooldown = Math.max(0, this.grindCooldown - dt);
@@ -390,6 +418,8 @@ export class PhysicsEngine {
     this.prevAbilityHeld = abHeld;
     if (this.abilityCooldown > 0) this.abilityCooldown = Math.max(0, this.abilityCooldown - clampedDt);
     s.abilityActive = false;
+    s.abilityCooldownRatio =
+      this.abilityCooldown > 0 ? Math.max(0, 1 - this.abilityCooldown / 0.45) : 1;
 
     // Afterburner: aquece enquanto ativo, esfria quando solto; trava ao superaquecer.
     if (abId === 'afterburner') {
@@ -419,9 +449,39 @@ export class PhysicsEngine {
       }
     }
 
+    // Dash Lateral (Roller-Jet Skis): consome energia para arrancada frontal ou lateral.
+    if (abId === 'lateral-dash') {
+      s.abilityEnergy = Math.min(1, s.abilityEnergy + clampedDt * 0.22);
+      if (this.dashActiveTimer > 0) {
+        this.dashActiveTimer = Math.max(0, this.dashActiveTimer - clampedDt);
+        s.abilityActive = true;
+      }
+      if (abEdge && !s.crashed && this.abilityCooldown <= 0 && s.abilityEnergy >= 0.32) {
+        s.abilityEnergy = Math.max(0, s.abilityEnergy - 0.34);
+        this.abilityCooldown = 0.35;
+        this.dashActiveTimer = 0.28;
+        s.abilityActive = true;
+        s.dashTriggered = true;
+        if (Math.abs(input.steer) > 0.15) {
+          const dir = Math.sign(input.steer);
+          s.dashPulseDirX = dir;
+          s.vel.x += dir * 11.5;
+          s.pos.x += dir * 0.85;
+          s.vel.z += -Math.cos(s.headingYaw) * 3.5;
+        } else {
+          s.dashPulseDirX = 0;
+          s.vel.x += -Math.sin(s.headingYaw) * 11.5;
+          s.vel.z += -Math.cos(s.headingYaw) * 11.5;
+        }
+      }
+    }
+
     if (!s.airborne) {
       s.airtimeSec = 0;
       s.activeGrab = 'none';
+      this.glideTimeSec = 0;
+      s.gliding = false;
+      s.glideRemainingRatio = 1;
       s.tucking = input.tuck && !input.brake;
       s.braking = input.brake;
 
@@ -436,20 +496,43 @@ export class PhysicsEngine {
       const horizSpeed = Math.hypot(s.vel.x, s.vel.z);
       const phi = Math.min(1.12, Math.abs(s.leanAngle));
       const rSc = this.equipment.stats.carveRadiusM;
-      const carveRadius = Math.max(4.4, rSc * Math.cos(phi));
+      const carveRadius =
+        abId === 'absolute-traction'
+          ? Math.max(2.1, rSc * Math.cos(phi) * 0.52)
+          : Math.max(4.4, rSc * Math.cos(phi));
 
       let gripMult = this.equipment.stats.edgeGrip;
-      if (s.surface === 'ice') gripMult *= abId === 'plasma-cut' ? 1.1 : 0.62;
-      if (s.surface === 'powder') gripMult *= 0.78 * Math.min(1.2, this.equipment.stats.powderFloat);
+      if (s.surface === 'ice') {
+        gripMult *=
+          abId === 'absolute-traction'
+            ? 1.45
+            : abId === 'levitation'
+              ? 1.0
+              : abId === 'plasma-cut'
+                ? 1.1
+                : 0.62;
+      }
+      if (s.surface === 'powder' && abId !== 'absolute-traction' && abId !== 'levitation') {
+        gripMult *= 0.78 * Math.min(1.2, this.equipment.stats.powderFloat);
+      }
+      if (abId === 'absolute-traction' && s.slopeDeg > 20) gripMult *= 1.2;
       if (s.braking || input.drift) gripMult *= 0.74;
 
+      const maxGripSteer = abId === 'absolute-traction' ? 2.1 : 1.32;
       const steerRate =
         Math.abs(input.steer) > 0.025 && horizSpeed > 1.2
-          ? -input.steer * (horizSpeed / carveRadius) * Math.min(1.32, gripMult)
+          ? -input.steer * (horizSpeed / carveRadius) * Math.min(maxGripSteer, gripMult)
           : 0;
 
       s.headingYaw += steerRate * clampedDt;
-      s.headingYaw = THREE.MathUtils.clamp(s.headingYaw, -1.5, 1.5);
+      const maxYaw = abId === 'absolute-traction' ? 1.57 : 1.5;
+      s.headingYaw = THREE.MathUtils.clamp(s.headingYaw, -maxYaw, maxYaw);
+      if (
+        abId === 'absolute-traction' &&
+        (Math.abs(input.steer) > 0.3 || s.surface === 'ice' || s.slopeDeg > 22)
+      ) {
+        s.abilityActive = true;
+      }
 
       const latAccel = Math.abs(input.steer) > 0.05 ? (horizSpeed * horizSpeed) / carveRadius : 0;
       const gLat = (latAccel / GRAVITY) * Math.min(1, gripMult);
@@ -467,7 +550,7 @@ export class PhysicsEngine {
         .addScaledVector(normal, -this.tmpGravVec.dot(normal));
       let gravAlongHeading = gravTangent.dot(tangentForward);
       // Afterburner ignora a inclinação do terreno (sobe morros pequenos).
-      if (s.abilityActive && gravAlongHeading < 0) gravAlongHeading = 0;
+      if (s.abilityActive && abId === 'afterburner' && gravAlongHeading < 0) gravAlongHeading = 0;
 
       const fn = RIDER_MASS * GRAVITY * cosSlope;
 
@@ -483,6 +566,10 @@ export class PhysicsEngine {
       if (abId === 'plasma-cut') {
         if (s.surface === 'ice') mu *= 0.4;
         else if (s.surface === 'powder') mu *= 2.4;
+      }
+      // Flutuação (Hoverboard Magnético): ignora completamente o atrito do terreno.
+      if (abId === 'levitation') {
+        mu = 0.004;
       }
       if (s.braking) {
         mu += 0.28 + Math.abs(input.steer) * 0.22;
@@ -521,15 +608,18 @@ export class PhysicsEngine {
       forwardSpeed = Math.max(0, forwardSpeed + netAccel * clampedDt);
 
       const trackLock =
-        s.braking || input.drift || s.surface === 'ice'
-          ? 4.6
-          : 11.2 * Math.min(1.35, gripMult);
+        abId === 'absolute-traction' && !s.braking
+          ? 34.0
+          : s.braking || input.drift || s.surface === 'ice'
+            ? 4.6
+            : 11.2 * Math.min(1.35, gripMult);
       const targetVel = this.tmpTargetVel.copy(tangentForward).multiplyScalar(forwardSpeed);
       s.vel.lerp(targetVel, 1 - Math.exp(-clampedDt * trackLock));
 
       if (input.jumpPressed) {
         const kickerBonus = s.vel.y > 1.5 ? s.vel.y * 0.45 : 0;
         s.vel.y = Math.max(s.vel.y, 0) + (6.6 + kickerBonus) * this.equipment.stats.ollieBoost;
+        if (abId === 'wind-wings' && kickerBonus > 0) s.vel.y *= 1.1;
         s.airborne = true;
         s.airtimeSec = 0.01;
         s.airSpinAccumRad = 0;
@@ -544,6 +634,7 @@ export class PhysicsEngine {
         const nextGroundY = world.getLocalHeight(s.pos.x, s.pos.z);
 
         if (!s.airborne && s.pos.y - nextGroundY > 0.42 && s.vel.y > 2.1) {
+          if (abId === 'wind-wings') s.vel.y *= 1.14;
           s.airborne = true;
           s.airtimeSec = 0.01;
           s.airSpinAccumRad = 0;
@@ -552,7 +643,7 @@ export class PhysicsEngine {
           s.airBodyPitchOffset = 0;
           s.grabsInJump.clear();
         } else if (!s.airborne) {
-          s.pos.y = nextGroundY + (isHover ? 0.14 : 0);
+          s.pos.y = nextGroundY + (abId === 'levitation' ? 0.16 : isHover ? 0.14 : 0);
         }
       }
     } else {
@@ -562,9 +653,37 @@ export class PhysicsEngine {
       s.braking = false;
       s.gForce = THREE.MathUtils.lerp(s.gForce, 0.15, 0.2);
 
-      s.vel.y -= GRAVITY * clampedDt;
-      s.vel.x *= 1 - clampedDt * 0.05;
-      s.vel.z *= 1 - clampedDt * 0.05;
+      if (abId === 'levitation' && s.vel.y < 0.2 && this.glideTimeSec < 2.0) {
+        // Flutuação (Hoverboard Magnético): plana por até 2s no ar após rampas.
+        this.glideTimeSec = Math.min(2.0, this.glideTimeSec + clampedDt);
+        s.gliding = true;
+        s.abilityActive = true;
+        s.glideRemainingRatio = Math.max(0, 1 - this.glideTimeSec / 2.0);
+        s.vel.y -= GRAVITY * 0.15 * clampedDt;
+        s.vel.y = Math.max(s.vel.y, -1.6);
+        s.vel.x *= 1 - clampedDt * 0.02;
+        s.vel.z *= 1 - clampedDt * 0.02;
+      } else if (abId === 'wind-wings' && s.airtimeSec > 0.15 && s.vel.y < 1.5) {
+        // Asas de Vento (Skis de Salto Olímpico): plana por longas distâncias com sustentação frontal.
+        s.gliding = true;
+        s.abilityActive = true;
+        s.glideRemainingRatio = 1;
+        s.vel.y -= GRAVITY * 0.24 * clampedDt;
+        s.vel.y = Math.max(s.vel.y, -2.5);
+        s.vel.x *= 1 - clampedDt * 0.008;
+        s.vel.z *= 1 - clampedDt * 0.008;
+        const glideLift = 1.6 * clampedDt;
+        s.vel.x += -Math.sin(s.headingYaw) * glideLift;
+        s.vel.z += -Math.cos(s.headingYaw) * glideLift;
+      } else {
+        s.gliding = false;
+        if (abId === 'levitation') {
+          s.glideRemainingRatio = Math.max(0, 1 - this.glideTimeSec / 2.0);
+        }
+        s.vel.y -= GRAVITY * clampedDt;
+        s.vel.x *= 1 - clampedDt * 0.05;
+        s.vel.z *= 1 - clampedDt * 0.05;
+      }
 
       // Spin control Q/E
       if (Math.abs(input.spin) > 0.05) {
@@ -603,6 +722,9 @@ export class PhysicsEngine {
         if (s.pos.y <= nextGroundY + 0.06 && s.vel.y <= 0) {
           s.pos.y = nextGroundY;
           s.airborne = false;
+          s.gliding = false;
+          this.glideTimeSec = 0;
+          s.glideRemainingRatio = 1;
           this.handleLanding(world);
         }
       }

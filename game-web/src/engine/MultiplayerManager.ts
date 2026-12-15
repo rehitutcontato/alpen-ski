@@ -13,6 +13,9 @@ interface GhostEntity {
   baseSpeedMs: number;
   lateralSeed: number;
   absZ: number;
+  pushOffsetX: number;
+  pushVelX: number;
+  pushSlowTimer: number;
 }
 
 interface SharedRivalGeos {
@@ -216,6 +219,9 @@ export class MultiplayerManager {
         baseSpeedMs: r.speedMs,
         lateralSeed: r.seed,
         absZ: -14,
+        pushOffsetX: 0,
+        pushVelX: 0,
+        pushSlowTimer: 0,
       });
     }
   }
@@ -286,6 +292,9 @@ export class MultiplayerManager {
         baseSpeedMs: 0,
         lateralSeed: 0,
         absZ: snap.z,
+        pushOffsetX: 0,
+        pushVelX: 0,
+        pushSlowTimer: 0,
       };
       this.ghosts.set(snap.id, entity);
     } else {
@@ -331,15 +340,20 @@ export class MultiplayerManager {
 
     for (const [id, g] of this.ghosts.entries()) {
       if (g.snapshot.isAI) {
+        if (g.pushSlowTimer > 0) g.pushSlowTimer = Math.max(0, g.pushSlowTimer - dt);
+        g.pushOffsetX += g.pushVelX * dt;
+        g.pushVelX *= Math.exp(-dt * 4.5);
+        g.pushOffsetX *= Math.exp(-dt * 1.1);
+
         const paceMod = 1 + Math.sin(elapsedSec * 0.45 + g.lateralSeed) * 0.14;
-        const speedMs = g.baseSpeedMs * paceMod;
+        const speedMs = g.baseSpeedMs * paceMod * (g.pushSlowTimer > 0 ? 0.55 : 1);
         g.absZ -= speedMs * dt;
         const cx = this.world.getPisteCenterX(g.absZ);
         const weave = Math.sin(g.absZ * 0.04 + g.lateralSeed) * 8.5;
         const dWeaveDz = Math.cos(g.absZ * 0.04 + g.lateralSeed) * 8.5 * 0.04;
         const yaw = -Math.atan2(dWeaveDz, 1);
         const lean = Math.cos(g.absZ * 0.04 + g.lateralSeed) * 0.34;
-        const wx = cx + weave;
+        const wx = cx + weave + g.pushOffsetX;
         const rawY = this.world.getRawHeight(wx, g.absZ);
         const localZ = g.absZ - originZ;
 
@@ -388,6 +402,28 @@ export class MultiplayerManager {
         }
       }
     }
+  }
+
+  pushNearbyRivals(
+    playerX: number,
+    playerLocalZ: number,
+    pushDirX: number,
+    radiusM = 5.8
+  ): number {
+    const originZ = this.world.getOriginZ();
+    let pushed = 0;
+    for (const g of this.ghosts.values()) {
+      if (!g.snapshot.isAI) continue;
+      const dx = g.snapshot.x - playerX;
+      const dz = g.absZ - originZ - playerLocalZ;
+      if (Math.hypot(dx, dz) < radiusM) {
+        const shoveSign = pushDirX !== 0 ? Math.sign(pushDirX) : dx >= 0 ? 1 : -1;
+        g.pushVelX += shoveSign * 14.0;
+        g.pushSlowTimer = 1.6;
+        pushed++;
+      }
+    }
+    return pushed;
   }
 
   getLiveRankings(selfName: string, selfScore: number, selfSpeedKmh: number) {

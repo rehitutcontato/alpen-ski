@@ -13,6 +13,7 @@ const KEYBOARD_COMMANDS: Array<{ keys: string; label: string; desc: string }> = 
   { keys: 'Shift', label: 'Tuck e Nosepress', desc: 'Reduz o arrasto aerodinâmico para velocidade máxima; sobre rails executa Nosepress.' },
   { keys: 'Espaço', label: 'Ollie e Pop-Out', desc: 'Salto em rampas, rails ou na Vala Enorme. Sai do grind com impulso extra.' },
   { keys: 'Q / E · 1 / 2 / 3', label: 'Spins e Grabs', desc: 'Q/E executa rotação 360° e 1/2/3 aplica Indy, Mute e Method no ar.' },
+  { keys: 'G', label: 'Habilidade do equipamento', desc: 'Ativa Afterburner (Twin-Jet), Zigue-Zague Rápido (Slalom) ou Dash Lateral (Roller-Jet).' },
   { keys: 'Gamepad · C · M · P', label: 'Controle e atalhos', desc: 'Stick analógico e gatilhos suportados. C alterna câmera, M muta e P/Esc pausa.' },
 ];
 

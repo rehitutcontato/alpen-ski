@@ -239,4 +239,10 @@ export interface TelemetrySnapshot {
   finishSummary: string | null;
   liveRankings: Array<{ name: string; score: number; speedKmh: number; isSelf: boolean; isAI: boolean }>;
   peerCount: number;
+  abilityName: string;
+  abilityActive: boolean;
+  abilityKind: 'heat' | 'energy' | 'glide' | 'passive' | 'none';
+  abilityRatio: number; // 0..1 (calor, energia, planar restante ou pronto)
+  abilityOverheated: boolean;
+  abilityHasActiveTrigger: boolean;
 }

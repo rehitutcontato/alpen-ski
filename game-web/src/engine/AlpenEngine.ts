@@ -176,6 +176,7 @@ export class AlpenEngine {
   private grindSparkAccum = 0;
   private bearGrowlCooldown = 0;
   private carveComboCooldown = 0;
+  private rivalPushCooldown = 0;
 
   // Scoring & Mission tracking
   private elapsedSec = 0;
@@ -544,6 +545,7 @@ export class AlpenEngine {
     this.grindSparkAccum = 0;
     this.bearGrowlCooldown = 0;
     this.carveComboCooldown = 0;
+    this.rivalPushCooldown = 0;
     this.wasAirbornePrevTick = false;
     this.airWBlockedUntilRelease = false;
     this.airSBlockedUntilRelease = false;
@@ -1074,7 +1076,7 @@ export class AlpenEngine {
 
         const isBoard =
           ['snowboard', 'hover', 'jetboard', 'sawboard', 'snowskate'].includes(this.equipment.category);
-        this.particles.update(rawDt, phys, isBoard, this.camera);
+        this.particles.update(rawDt, phys, isBoard, this.camera, this.equipment.visualFx);
       }
     }
 
@@ -1335,9 +1337,38 @@ export class AlpenEngine {
     const absZ = phys.pos.z + this.world.getOriginZ();
 
     if (this.lastTrickBannerTimer > 0) this.lastTrickBannerTimer -= dt;
+    if (this.rivalPushCooldown > 0) {
+      this.rivalPushCooldown = Math.max(0, this.rivalPushCooldown - dt);
+    }
     if (this.hazardBannerTimer > 0) {
       this.hazardBannerTimer -= dt;
       if (this.hazardBannerTimer <= 0) this.hazardBanner = null;
+    }
+
+    if (phys.dashTriggered) {
+      this.audio.playFoley('grind-lock', 0.6);
+    }
+    if (
+      this.equipment.ability?.id === 'lateral-dash' &&
+      phys.abilityActive &&
+      this.rivalPushCooldown <= 0
+    ) {
+      const pushed = this.multiplayer.pushNearbyRivals(
+        phys.pos.x,
+        phys.pos.z,
+        phys.dashPulseDirX,
+        5.8
+      );
+      if (pushed > 0) {
+        this.rivalPushCooldown = 0.45;
+        this.audio.playFoley('land', 0.85);
+        this.registerComboAction(
+          'DASH LATERAL · RIVAL EMPURRADO',
+          180 * pushed,
+          30 * pushed,
+          true
+        );
+      }
     }
 
     // Combo window decay (frozen during air tricks or rail grinds)
@@ -1571,7 +1602,19 @@ export class AlpenEngine {
     if (!phys.crashed && !phys.grinding) {
       const obstacleHit = this.world.checkObstacleCollision(phys.pos.x, phys.pos.y, phys.pos.z);
       if (obstacleHit.hit) {
-        this.triggerCrashFlow(obstacleHit.reason);
+        if (
+          this.equipment.ability?.id === 'snow-tank' &&
+          obstacleHit.kind === 'rock' &&
+          obstacleHit.rockSlot !== undefined &&
+          this.world.smashRockSlot(obstacleHit.rockSlot)
+        ) {
+          phys.trauma = Math.min(1, phys.trauma + 0.28);
+          phys.justSmashedObstacle = true;
+          this.audio.playFoley('land', 0.95);
+          this.registerComboAction('TANQUE DE NEVE · PEDRA QUEBRADA', 140, 22, true);
+        } else {
+          this.triggerCrashFlow(obstacleHit.reason);
+        }
       }
     }
   }
@@ -1627,6 +1670,40 @@ export class AlpenEngine {
         ? this.multiplayer.getLiveRankings(this.playerName, this.totalScore, phys.speedKmh)
         : [];
 
+    const ab = this.equipment.ability;
+    let abilityKind: TelemetrySnapshot['abilityKind'] = 'none';
+    let abilityRatio = 0;
+    let abilityHasActiveTrigger = false;
+    if (ab) {
+      switch (ab.id) {
+        case 'afterburner':
+          abilityKind = 'heat';
+          abilityRatio = Number(phys.abilityHeat.toFixed(2));
+          abilityHasActiveTrigger = true;
+          break;
+        case 'lateral-dash':
+          abilityKind = 'energy';
+          abilityRatio = Number(phys.abilityEnergy.toFixed(2));
+          abilityHasActiveTrigger = true;
+          break;
+        case 'quick-zigzag':
+          abilityKind = 'energy';
+          abilityRatio = Number(phys.abilityCooldownRatio.toFixed(2));
+          abilityHasActiveTrigger = true;
+          break;
+        case 'levitation':
+          abilityKind = 'glide';
+          abilityRatio = Number(phys.glideRemainingRatio.toFixed(2));
+          abilityHasActiveTrigger = false;
+          break;
+        default:
+          abilityKind = 'passive';
+          abilityRatio = phys.abilityActive ? 1 : 0.4;
+          abilityHasActiveTrigger = false;
+          break;
+      }
+    }
+
     this.callbacks.onTelemetry({
       speedKmh: Math.round(phys.speedKmh),
       altitudeM,
@@ -1670,6 +1747,12 @@ export class AlpenEngine {
       finishSummary: this.finishSummary,
       liveRankings,
       peerCount: this.multiplayer.getConnectedPeerCount(),
+      abilityName: ab?.name ?? '',
+      abilityActive: phys.abilityActive,
+      abilityKind,
+      abilityRatio,
+      abilityOverheated: phys.abilityOverheated,
+      abilityHasActiveTrigger,
     });
   }
 

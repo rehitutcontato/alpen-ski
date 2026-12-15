@@ -667,6 +667,12 @@ export class CameraAndPOVRig {
         -0.25,
         0.2
       );
+    } else if (phys.gliding && phys.airborne) {
+      // Asas de Vento / Flutuação: braços abertos para planar
+      this.leftArmGroup.rotation.x = THREE.MathUtils.lerp(this.leftArmGroup.rotation.x, -0.22, 0.22);
+      this.rightArmGroup.rotation.x = THREE.MathUtils.lerp(this.rightArmGroup.rotation.x, -0.22, 0.22);
+      this.leftArmGroup.rotation.z = THREE.MathUtils.lerp(this.leftArmGroup.rotation.z, 1.28, 0.22);
+      this.rightArmGroup.rotation.z = THREE.MathUtils.lerp(this.rightArmGroup.rotation.z, -1.28, 0.22);
     } else if (phys.grinding) {
       this.leftArmGroup.rotation.x = THREE.MathUtils.lerp(this.leftArmGroup.rotation.x, 0.05, 0.2);
       this.rightArmGroup.rotation.x = THREE.MathUtils.lerp(

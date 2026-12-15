@@ -82,6 +82,8 @@ export interface WorldStopZone {
 export interface ObstacleCollisionResult {
   hit: boolean;
   reason: string;
+  kind?: 'tree' | 'rock' | 'chalet' | 'pylon';
+  rockSlot?: number;
 }
 
 interface TerrainChunk {
@@ -3489,7 +3491,7 @@ export class ProceduralWorld {
           Math.abs(c.x - playerX) < 1.1 &&
           playerRawY < c.rawY + 7.5
         ) {
-          return { hit: true, reason: 'Impacto com Pinheiro Alpino fora da pista!' };
+          return { hit: true, reason: 'Impacto com Pinheiro Alpino fora da pista!', kind: 'tree' };
         }
       }
 
@@ -3503,7 +3505,12 @@ export class ProceduralWorld {
           Math.abs(r.x - playerX) < r.radX &&
           playerRawY < r.topY - 0.15
         ) {
-          return { hit: true, reason: 'Colisão com Pedregulho de Granito no backcountry!' };
+          return {
+            hit: true,
+            reason: 'Colisão com Pedregulho de Granito no backcountry!',
+            kind: 'rock',
+            rockSlot: slot,
+          };
         }
       }
     }
@@ -3515,7 +3522,7 @@ export class ProceduralWorld {
         Math.abs(ch.x - playerX) < 5.0 &&
         playerRawY < ch.rawY + 7.2
       ) {
-        return { hit: true, reason: 'Colisão com Chalé da Vila Alpina!' };
+        return { hit: true, reason: 'Colisão com Chalé da Vila Alpina!', kind: 'chalet' };
       }
     }
 
@@ -3526,11 +3533,26 @@ export class ProceduralWorld {
         Math.abs(py.x - playerX) < 1.15 &&
         playerRawY < py.rawY + 11.2
       ) {
-        return { hit: true, reason: 'Colisão com Torre de Aço do Teleférico!' };
+        return { hit: true, reason: 'Colisão com Torre de Aço do Teleférico!', kind: 'pylon' };
       }
     }
 
     return { hit: false, reason: '' };
+  }
+
+  smashRockSlot(slot: number): boolean {
+    if (
+      slot < 0 ||
+      slot >= this.rockCapacity ||
+      !this.rockSlotsUsed[slot] ||
+      !this.rockInstanced
+    ) {
+      return false;
+    }
+    this.rockSlotsUsed[slot] = false;
+    this.rockInstanced.setMatrixAt(slot, this.zeroMat);
+    this.rockInstanced.instanceMatrix.needsUpdate = true;
+    return true;
   }
 
   checkTreeCollision(playerX: number, playerLocalZ: number): boolean {

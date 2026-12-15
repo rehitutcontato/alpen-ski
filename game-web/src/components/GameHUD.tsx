@@ -202,6 +202,55 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(
                   </div>
                 )}
               </div>
+              {telemetry.abilityName && (
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 6,
+                    width: '100%',
+                    fontSize: '0.68rem',
+                  }}
+                >
+                  <span
+                    style={{
+                      color: telemetry.abilityOverheated
+                        ? 'var(--status-danger)'
+                        : telemetry.abilityActive
+                          ? 'var(--accent-ice)'
+                          : 'var(--ink-muted)',
+                      fontWeight: 600,
+                      whiteSpace: 'nowrap',
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                    }}
+                  >
+                    {telemetry.abilityName}
+                  </span>
+                  <span
+                    className="tabular"
+                    style={{
+                      marginLeft: 'auto',
+                      color: telemetry.abilityOverheated
+                        ? 'var(--status-danger)'
+                        : telemetry.abilityKind === 'heat' && telemetry.abilityRatio > 0.7
+                          ? 'var(--status-amber)'
+                          : 'var(--accent-ice)',
+                      whiteSpace: 'nowrap',
+                    }}
+                  >
+                    {telemetry.abilityOverheated
+                      ? 'SUPERAQUECIDO'
+                      : telemetry.abilityKind === 'passive'
+                        ? telemetry.abilityActive
+                          ? 'ATIVA'
+                          : 'PASSIVA'
+                        : telemetry.abilityKind === 'glide' && telemetry.abilityActive
+                          ? 'PLANANDO'
+                          : `${Math.round(telemetry.abilityRatio * 100)}%`}
+                  </span>
+                </div>
+              )}
             </div>
           ) : (
             <div className="hud-box hud-status-card">
@@ -472,6 +521,63 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(
                   {telemetry.distanceM}m · +{telemetry.honorEarnedRun} HP
                 </div>
               </div>
+
+              {telemetry.abilityName && (
+                <>
+                  <div className="hud-divider" />
+                  <div style={{ minWidth: 132 }}>
+                    <div
+                      className="hud-telemetry-label"
+                      style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}
+                    >
+                      <span>
+                        {telemetry.abilityName}
+                        {telemetry.abilityHasActiveTrigger && (
+                          <span style={{ marginLeft: 4, color: 'var(--accent-ice)', fontWeight: 600 }}>
+                            [G]
+                          </span>
+                        )}
+                      </span>
+                      <span
+                        className="tabular"
+                        style={{
+                          color: telemetry.abilityOverheated
+                            ? 'var(--status-danger)'
+                            : telemetry.abilityKind === 'heat' && telemetry.abilityRatio > 0.7
+                              ? 'var(--status-amber)'
+                              : 'var(--ink)',
+                          fontWeight: 600,
+                        }}
+                      >
+                        {telemetry.abilityOverheated
+                          ? 'SUPERAQUECIDO'
+                          : telemetry.abilityKind === 'passive'
+                            ? telemetry.abilityActive
+                              ? 'ATIVA'
+                              : 'PASSIVA'
+                            : telemetry.abilityKind === 'glide' && telemetry.abilityActive
+                              ? 'PLANANDO'
+                              : `${Math.round(telemetry.abilityRatio * 100)}%`}
+                      </span>
+                    </div>
+                    <div className="hud-progress-track" style={{ marginTop: 5 }}>
+                      <div
+                        className="hud-progress-fill"
+                        style={{
+                          width: `${Math.round(telemetry.abilityRatio * 100)}%`,
+                          backgroundColor: telemetry.abilityOverheated
+                            ? 'var(--status-danger)'
+                            : telemetry.abilityKind === 'heat' && telemetry.abilityRatio > 0.7
+                              ? 'var(--status-amber)'
+                              : telemetry.abilityActive
+                                ? 'var(--status-ok)'
+                                : 'var(--accent-ice)',
+                        }}
+                      />
+                    </div>
+                  </div>
+                </>
+              )}
             </div>
 
             <div className="hud-box" style={{ padding: '10px 16px', textAlign: 'right' }}>

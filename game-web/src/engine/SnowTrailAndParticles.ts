@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { GRAPHICS_PRESETS } from '../data/catalog';
-import { GraphicsPreset, TimeOfDay, WeatherType } from '../types/game';
+import { EquipmentItem, GraphicsPreset, TimeOfDay, WeatherType } from '../types/game';
 import {
   AlpenTextureSuite,
   createAlpenTextureSuite,
@@ -708,7 +708,13 @@ export class SnowTrailAndParticles {
     }
   }
 
-  update(dt: number, phys: PhysicsState, isBoard: boolean, camera?: THREE.Camera): void {
+  update(
+    dt: number,
+    phys: PhysicsState,
+    isBoard: boolean,
+    camera?: THREE.Camera,
+    visualFx?: EquipmentItem['visualFx']
+  ): void {
     this.tmpRight.set(Math.cos(phys.headingYaw), 0, -Math.sin(phys.headingYaw));
     this.tmpFwd.set(-Math.sin(phys.headingYaw), -0.22, -Math.cos(phys.headingYaw)).normalize();
 
@@ -868,24 +874,121 @@ export class SnowTrailAndParticles {
       }
     }
 
-    // 4. HDR Grind Sparks
+    // 4. HDR Grind Sparks + VFX dos equipamentos (jatos, boosters, serra, impacto Monoski)
     if (this.sparkPoints.visible) {
-      const sparkEmit = isGrinding ? Math.max(1, Math.floor(4.2 * this.particleScale)) : 0;
-      for (let i = 0; i < sparkEmit; i++) {
-        const idx = this.sparkCursor;
-        this.sparkCursor = (this.sparkCursor + 1) % SPARK_COUNT;
-        const side = i % 2 === 0 ? 1 : -1;
-        this.sparkPos[idx * 3] = phys.pos.x + (Math.random() - 0.5) * 0.22;
-        this.sparkPos[idx * 3 + 1] = phys.pos.y + 0.08;
-        this.sparkPos[idx * 3 + 2] = phys.pos.z + (Math.random() - 0.5) * 0.22;
-        this.sparkVel[idx * 3] =
-          this.tmpRight.x * side * (1.2 + Math.random() * 2.6) + phys.vel.x * 0.25;
-        this.sparkVel[idx * 3 + 1] = 1.4 + Math.random() * 2.5;
-        this.sparkVel[idx * 3 + 2] =
-          this.tmpRight.z * side * (1.2 + Math.random() * 2.6) + phys.vel.z * 0.25;
-        this.sparkLife[idx] = 0.22 + Math.random() * 0.24;
-        this.sparkScale[idx] = 0.08 + Math.random() * 0.09;
-        this.sparkAlpha[idx] = 1.0;
+      let sparkEmit = 0;
+
+      if (isGrinding) {
+        const grindEmit = Math.max(1, Math.floor(4.2 * this.particleScale));
+        for (let i = 0; i < grindEmit; i++) {
+          const idx = this.sparkCursor;
+          this.sparkCursor = (this.sparkCursor + 1) % SPARK_COUNT;
+          const side = i % 2 === 0 ? 1 : -1;
+          this.sparkPos[idx * 3] = phys.pos.x + (Math.random() - 0.5) * 0.22;
+          this.sparkPos[idx * 3 + 1] = phys.pos.y + 0.08;
+          this.sparkPos[idx * 3 + 2] = phys.pos.z + (Math.random() - 0.5) * 0.22;
+          this.sparkVel[idx * 3] =
+            this.tmpRight.x * side * (1.2 + Math.random() * 2.6) + phys.vel.x * 0.25;
+          this.sparkVel[idx * 3 + 1] = 1.4 + Math.random() * 2.5;
+          this.sparkVel[idx * 3 + 2] =
+            this.tmpRight.z * side * (1.2 + Math.random() * 2.6) + phys.vel.z * 0.25;
+          this.sparkLife[idx] = 0.22 + Math.random() * 0.24;
+          this.sparkScale[idx] = 0.08 + Math.random() * 0.09;
+          this.sparkAlpha[idx] = 1.0;
+        }
+        sparkEmit += grindEmit;
+      }
+
+      if (visualFx === 'jets' && phys.abilityActive) {
+        const jetEmit = Math.max(2, Math.floor(5 * this.particleScale));
+        for (let i = 0; i < jetEmit; i++) {
+          const idx = this.sparkCursor;
+          this.sparkCursor = (this.sparkCursor + 1) % SPARK_COUNT;
+          const side = i % 2 === 0 ? 1 : -1;
+          const backOff = -0.7;
+          const latOff = side * 0.11;
+          this.sparkPos[idx * 3] =
+            phys.pos.x + this.tmpFwd.x * backOff + this.tmpRight.x * latOff;
+          this.sparkPos[idx * 3 + 1] = phys.pos.y + 0.18 + (Math.random() - 0.5) * 0.06;
+          this.sparkPos[idx * 3 + 2] =
+            phys.pos.z + this.tmpFwd.z * backOff + this.tmpRight.z * latOff;
+          this.sparkVel[idx * 3] = -this.tmpFwd.x * (5.2 + Math.random() * 2.2) + (Math.random() - 0.5) * 0.7;
+          this.sparkVel[idx * 3 + 1] = 0.35 + Math.random() * 0.65;
+          this.sparkVel[idx * 3 + 2] = -this.tmpFwd.z * (5.2 + Math.random() * 2.2) + (Math.random() - 0.5) * 0.7;
+          this.sparkLife[idx] = 0.16 + Math.random() * 0.14;
+          this.sparkScale[idx] = 0.13 + Math.random() * 0.08;
+          this.sparkAlpha[idx] = 1.0;
+        }
+        sparkEmit += jetEmit;
+      } else if (visualFx === 'boosters' && phys.abilityActive) {
+        const boostEmit = Math.max(2, Math.floor(4 * this.particleScale));
+        for (let i = 0; i < boostEmit; i++) {
+          const idx = this.sparkCursor;
+          this.sparkCursor = (this.sparkCursor + 1) % SPARK_COUNT;
+          const side = i % 2 === 0 ? 1 : -1;
+          const backOff = -0.35;
+          const latOff = side * 0.09;
+          this.sparkPos[idx * 3] =
+            phys.pos.x + this.tmpFwd.x * backOff + this.tmpRight.x * latOff;
+          this.sparkPos[idx * 3 + 1] = phys.pos.y + 0.14 + (Math.random() - 0.5) * 0.05;
+          this.sparkPos[idx * 3 + 2] =
+            phys.pos.z + this.tmpFwd.z * backOff + this.tmpRight.z * latOff;
+          this.sparkVel[idx * 3] = -this.tmpFwd.x * (4.4 + Math.random() * 1.8) + (Math.random() - 0.5) * 0.8;
+          this.sparkVel[idx * 3 + 1] = 0.4 + Math.random() * 0.6;
+          this.sparkVel[idx * 3 + 2] = -this.tmpFwd.z * (4.4 + Math.random() * 1.8) + (Math.random() - 0.5) * 0.8;
+          this.sparkLife[idx] = 0.15 + Math.random() * 0.12;
+          this.sparkScale[idx] = 0.11 + Math.random() * 0.06;
+          this.sparkAlpha[idx] = 1.0;
+        }
+        sparkEmit += boostEmit;
+      }
+
+      if (
+        visualFx === 'saw-edges' &&
+        !phys.airborne &&
+        Math.abs(phys.leanAngle) > 0.25 &&
+        phys.speedKmh > 18
+      ) {
+        const sawEmit = Math.max(1, Math.floor(1.5 * this.particleScale));
+        const side = phys.leanAngle >= 0 ? -1 : 1;
+        for (let i = 0; i < sawEmit; i++) {
+          const idx = this.sparkCursor;
+          this.sparkCursor = (this.sparkCursor + 1) % SPARK_COUNT;
+          this.sparkPos[idx * 3] =
+            phys.pos.x + this.tmpRight.x * (side * 0.16) + (Math.random() - 0.5) * 0.12;
+          this.sparkPos[idx * 3 + 1] = phys.pos.y + 0.06;
+          this.sparkPos[idx * 3 + 2] =
+            phys.pos.z + this.tmpRight.z * (side * 0.16) + (Math.random() - 0.5) * 0.12;
+          this.sparkVel[idx * 3] =
+            this.tmpRight.x * side * (0.9 + Math.random() * 1.8) + phys.vel.x * 0.2;
+          this.sparkVel[idx * 3 + 1] = 1.0 + Math.random() * 1.6;
+          this.sparkVel[idx * 3 + 2] =
+            this.tmpRight.z * side * (0.9 + Math.random() * 1.8) + phys.vel.z * 0.2;
+          this.sparkLife[idx] = 0.16 + Math.random() * 0.14;
+          this.sparkScale[idx] = 0.07 + Math.random() * 0.06;
+          this.sparkAlpha[idx] = 0.95;
+        }
+        sparkEmit += sawEmit;
+      }
+
+      if (phys.justSmashedObstacle) {
+        const smashEmit = 14;
+        for (let i = 0; i < smashEmit; i++) {
+          const idx = this.sparkCursor;
+          this.sparkCursor = (this.sparkCursor + 1) % SPARK_COUNT;
+          const ang = (i / smashEmit) * Math.PI * 2 + Math.random() * 0.3;
+          const spd = 2.8 + Math.random() * 3.8;
+          this.sparkPos[idx * 3] = phys.pos.x + Math.cos(ang) * 0.3;
+          this.sparkPos[idx * 3 + 1] = phys.pos.y + 0.35;
+          this.sparkPos[idx * 3 + 2] = phys.pos.z + Math.sin(ang) * 0.3;
+          this.sparkVel[idx * 3] = Math.cos(ang) * spd + phys.vel.x * 0.3;
+          this.sparkVel[idx * 3 + 1] = 2.6 + Math.random() * 3.4;
+          this.sparkVel[idx * 3 + 2] = Math.sin(ang) * spd + phys.vel.z * 0.3;
+          this.sparkLife[idx] = 0.35 + Math.random() * 0.25;
+          this.sparkScale[idx] = 0.13 + Math.random() * 0.09;
+          this.sparkAlpha[idx] = 1.0;
+        }
+        sparkEmit += smashEmit;
       }
 
       if (sparkEmit > 0 || this.hasLiveSparks) {

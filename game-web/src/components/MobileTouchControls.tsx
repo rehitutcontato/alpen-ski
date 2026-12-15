@@ -189,6 +189,11 @@ interface MobileTouchControlsProps {
   visible: boolean;
   airborne: boolean;
   grinding: boolean;
+  hasActiveAbility?: boolean;
+  abilityLabel?: string;
+  abilityActive?: boolean;
+  abilityOverheated?: boolean;
+  abilityRatio?: number;
   onInput: (partial: Partial<InputState>) => void;
   onInteract?: () => void;
 }
@@ -202,7 +207,18 @@ const GRAB_LABELS: Record<GrabType, string> = {
 };
 
 export const MobileTouchControls: React.FC<MobileTouchControlsProps> = React.memo(
-  ({ visible, airborne, grinding, onInput, onInteract }) => {
+  ({
+    visible,
+    airborne,
+    grinding,
+    hasActiveAbility = false,
+    abilityLabel = '',
+    abilityActive = false,
+    abilityOverheated = false,
+    abilityRatio,
+    onInput,
+    onInteract,
+  }) => {
     const [padSteer, setPadSteer] = useState(0);
     const [padActive, setPadActive] = useState(false);
     const [grabIndex, setGrabIndex] = useState(0);
@@ -225,6 +241,7 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = React.mem
         jumpHeld: false,
         spin: 0,
         flip: 0,
+        ability: false,
         grab: 'none',
       });
     }, []);
@@ -298,67 +315,97 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = React.mem
     const currentGrab = GRAB_CYCLE[grabIndex % GRAB_CYCLE.length];
     const slot1ModeClass = grinding ? 'is-grind' : airborne ? 'is-air' : '';
 
+    const lblLower = abilityLabel.toLowerCase();
+    const abilityShortLabel = lblLower.includes('afterburner')
+      ? 'TURBO'
+      : lblLower.includes('dash')
+        ? 'DASH'
+        : lblLower.includes('zigue')
+          ? 'ZIG'
+          : 'HAB';
+
     return (
       <div className="touch-layer" aria-label="Controles táteis">
-        {/* LEFT THUMB: 100% Unobstructed Analog Carve Pad */}
-        <div
-          ref={padRef}
-          className={`carve-pad ${padActive ? 'is-active' : ''}`}
-          role="slider"
-          aria-label="Controle analógico de curva"
-          aria-valuemin={-100}
-          aria-valuemax={100}
-          aria-valuenow={Math.round(padSteer * 100)}
-          onContextMenu={(e) => e.preventDefault()}
-          onDragStart={(e) => e.preventDefault()}
-          onPointerDown={(e) => {
-            e.preventDefault();
-            onInteract?.();
-            padPointerId.current = e.pointerId;
-            setPadActive(true);
-            try {
-              e.currentTarget.setPointerCapture(e.pointerId);
-            } catch {
-              // ignore
-            }
-            updateSteerFromClientX(e.clientX);
-          }}
-          onPointerMove={(e) => {
-            if (padPointerId.current === e.pointerId) {
-              updateSteerFromClientX(e.clientX);
-            }
-          }}
-          onPointerUp={releasePad}
-          onPointerCancel={releasePad}
-          onLostPointerCapture={releasePad}
-        >
-          <div className="carve-pad__centerline" aria-hidden="true" />
-          {Math.abs(padSteer) > 0.02 && (
-            <div
-              className="carve-pad__fill"
-              aria-hidden="true"
-              style={
-                padSteer < 0
-                  ? { right: '50%', width: `${Math.abs(padSteer) * 50}%` }
-                  : { left: '50%', width: `${Math.abs(padSteer) * 50}%` }
-              }
-            />
+        {/* LEFT THUMB: Ability Trigger (when applicable) + Unobstructed Analog Carve Pad */}
+        <div className="touch-left-stack">
+          {hasActiveAbility && (
+            <TouchHoldButton
+              className={`touch-btn--ability ${abilityActive ? 'is-active' : ''} ${abilityOverheated ? 'is-overheated' : ''}`}
+              ariaLabel={abilityLabel || 'Habilidade do equipamento'}
+              onPress={() => {
+                onInteract?.();
+                onInput({ ability: true });
+              }}
+              onRelease={() => onInput({ ability: false })}
+            >
+              <Zap size={14} aria-hidden="true" />
+              <span>{abilityOverheated ? 'QUENTE' : abilityShortLabel}</span>
+              {abilityRatio !== undefined && (
+                <span className="touch-btn__sub tabular" style={{ color: 'inherit' }}>
+                  {Math.round(abilityRatio * 100)}%
+                </span>
+              )}
+            </TouchHoldButton>
           )}
-          <span className="carve-pad__arrow" aria-hidden="true">
-            <ChevronLeft size={16} />
-          </span>
-          <span className="carve-pad__label">CARVE</span>
-          <span className="carve-pad__arrow" aria-hidden="true">
-            <ChevronRight size={16} />
-          </span>
           <div
-            className="carve-pad__thumb"
-            aria-hidden="true"
-            style={{
-              left: `${50 + padSteer * 32}%`,
-              transform: 'translateX(-50%)',
+            ref={padRef}
+            className={`carve-pad ${padActive ? 'is-active' : ''}`}
+            role="slider"
+            aria-label="Controle analógico de curva"
+            aria-valuemin={-100}
+            aria-valuemax={100}
+            aria-valuenow={Math.round(padSteer * 100)}
+            onContextMenu={(e) => e.preventDefault()}
+            onDragStart={(e) => e.preventDefault()}
+            onPointerDown={(e) => {
+              e.preventDefault();
+              onInteract?.();
+              padPointerId.current = e.pointerId;
+              setPadActive(true);
+              try {
+                e.currentTarget.setPointerCapture(e.pointerId);
+              } catch {
+                // ignore
+              }
+              updateSteerFromClientX(e.clientX);
             }}
-          />
+            onPointerMove={(e) => {
+              if (padPointerId.current === e.pointerId) {
+                updateSteerFromClientX(e.clientX);
+              }
+            }}
+            onPointerUp={releasePad}
+            onPointerCancel={releasePad}
+            onLostPointerCapture={releasePad}
+          >
+            <div className="carve-pad__centerline" aria-hidden="true" />
+            {Math.abs(padSteer) > 0.02 && (
+              <div
+                className="carve-pad__fill"
+                aria-hidden="true"
+                style={
+                  padSteer < 0
+                    ? { right: '50%', width: `${Math.abs(padSteer) * 50}%` }
+                    : { left: '50%', width: `${Math.abs(padSteer) * 50}%` }
+                }
+              />
+            )}
+            <span className="carve-pad__arrow" aria-hidden="true">
+              <ChevronLeft size={16} />
+            </span>
+            <span className="carve-pad__label">CARVE</span>
+            <span className="carve-pad__arrow" aria-hidden="true">
+              <ChevronRight size={16} />
+            </span>
+            <div
+              className="carve-pad__thumb"
+              aria-hidden="true"
+              style={{
+                left: `${50 + padSteer * 32}%`,
+                transform: 'translateX(-50%)',
+              }}
+            />
+          </div>
         </div>
 
         {/* RIGHT THUMB: Fixed 4-Slot Ergonomic Arc (Zero Layout Shift) */}

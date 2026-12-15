@@ -92,6 +92,12 @@ const INITIAL_TELEMETRY: TelemetrySnapshot = {
   finishSummary: null,
   liveRankings: [],
   peerCount: 0,
+  abilityName: '',
+  abilityActive: false,
+  abilityKind: 'none',
+  abilityRatio: 0,
+  abilityOverheated: false,
+  abilityHasActiveTrigger: false,
 };
 
 export const App: React.FC = () => {
@@ -672,6 +678,11 @@ export const App: React.FC = () => {
             visible={showTouchControls && !paused && !telemetry.crashed && !telemetry.runFinished}
             airborne={telemetry.airborne}
             grinding={telemetry.grinding}
+            hasActiveAbility={telemetry.abilityHasActiveTrigger}
+            abilityLabel={telemetry.abilityName}
+            abilityActive={telemetry.abilityActive}
+            abilityOverheated={telemetry.abilityOverheated}
+            abilityRatio={telemetry.abilityRatio}
             onInput={handleTouchInput}
             onInteract={handleTouchInteract}
           />

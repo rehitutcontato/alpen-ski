@@ -45,6 +45,9 @@ export interface PhysicsState {
   crashReason: string | null;
   trauma: number; // 0..1 spring-damper shake
   lastLandedTrick: { label: string; points: number; honor: number } | null;
+  abilityActive: boolean; // habilidade ativa neste frame
+  abilityHeat: number; // 0..1 (Afterburner)
+  abilityOverheated: boolean;
 }
 
 export class PhysicsEngine {
@@ -54,6 +57,13 @@ export class PhysicsEngine {
   private runConfig: RunConfig;
   private activeJib: WorldJibFeature | null = null;
   private grindCooldown = 0;
+  private abilityCooldown = 0;
+  private prevAbilityHeld = false;
+  private startBoostUsed = false;
+
+  private get abilityId(): string | undefined {
+    return this.equipment.ability?.id;
+  }
 
   private tmpNormal = new THREE.Vector3();
   private tmpForward = new THREE.Vector3();
@@ -115,6 +125,9 @@ export class PhysicsEngine {
       crashReason: null,
       trauma: 0,
       lastLandedTrick: null,
+      abilityActive: false,
+      abilityHeat: 0,
+      abilityOverheated: false,
     };
   }
 
@@ -132,6 +145,12 @@ export class PhysicsEngine {
     world.getSlopeNormal(startX, 0, this.state.slopeNormal);
     this.activeJib = null;
     this.grindCooldown = 0;
+    this.abilityCooldown = 0;
+    this.prevAbilityHeld = false;
+    this.startBoostUsed = false;
+    this.state.abilityActive = false;
+    this.state.abilityHeat = 0;
+    this.state.abilityOverheated = false;
 
     this.state.pos.set(startX, startY, 0);
     this.state.vel.set(-Math.sin(startYaw) * 5.5, 0, -Math.cos(startYaw) * 5.5);
@@ -365,6 +384,40 @@ export class PhysicsEngine {
     }
 
     const isHover = this.equipment.category === 'hover';
+    const abId = this.abilityId;
+    const abHeld = Boolean(input.ability);
+    const abEdge = abHeld && !this.prevAbilityHeld;
+    this.prevAbilityHeld = abHeld;
+    if (this.abilityCooldown > 0) this.abilityCooldown = Math.max(0, this.abilityCooldown - clampedDt);
+    s.abilityActive = false;
+
+    // Afterburner: aquece enquanto ativo, esfria quando solto; trava ao superaquecer.
+    if (abId === 'afterburner') {
+      if (s.abilityOverheated && s.abilityHeat < 0.4) s.abilityOverheated = false;
+      if (abHeld && !s.abilityOverheated && !s.crashed) {
+        s.abilityActive = true;
+        s.abilityHeat = Math.min(1, s.abilityHeat + clampedDt / 5);
+        if (s.abilityHeat >= 1) s.abilityOverheated = true;
+      } else {
+        s.abilityHeat = Math.max(0, s.abilityHeat - clampedDt / 3.5);
+      }
+    }
+
+    // Zigue-Zague Rápido: desvio lateral instantâneo + impulso de bastões na largada.
+    if (abId === 'quick-zigzag' && abEdge && !s.crashed) {
+      if (!this.startBoostUsed && s.distanceM < 12 && !s.airborne) {
+        this.startBoostUsed = true;
+        s.vel.x += -Math.sin(s.headingYaw) * 4.5;
+        s.vel.z += -Math.cos(s.headingYaw) * 4.5;
+        s.abilityActive = true;
+      } else if (this.abilityCooldown <= 0 && Math.abs(input.steer) > 0.1) {
+        const dir = Math.sign(input.steer);
+        s.pos.x += dir * 1.3;
+        s.vel.x += dir * 3.2;
+        this.abilityCooldown = 0.45;
+        s.abilityActive = true;
+      }
+    }
 
     if (!s.airborne) {
       s.airtimeSec = 0;
@@ -377,7 +430,7 @@ export class PhysicsEngine {
       s.leanAngle = THREE.MathUtils.lerp(
         s.leanAngle,
         targetLean,
-        1 - Math.exp(-clampedDt * 10.0)
+        1 - Math.exp(-clampedDt * (abId === 'perfect-balance' ? 15.0 : 10.0))
       );
 
       const horizSpeed = Math.hypot(s.vel.x, s.vel.z);
@@ -386,7 +439,7 @@ export class PhysicsEngine {
       const carveRadius = Math.max(4.4, rSc * Math.cos(phi));
 
       let gripMult = this.equipment.stats.edgeGrip;
-      if (s.surface === 'ice') gripMult *= 0.62;
+      if (s.surface === 'ice') gripMult *= abId === 'plasma-cut' ? 1.1 : 0.62;
       if (s.surface === 'powder') gripMult *= 0.78 * Math.min(1.2, this.equipment.stats.powderFloat);
       if (s.braking || input.drift) gripMult *= 0.74;
 
@@ -412,7 +465,9 @@ export class PhysicsEngine {
       const gravTangent = this.tmpGravTan
         .copy(this.tmpGravVec)
         .addScaledVector(normal, -this.tmpGravVec.dot(normal));
-      const gravAlongHeading = gravTangent.dot(tangentForward);
+      let gravAlongHeading = gravTangent.dot(tangentForward);
+      // Afterburner ignora a inclinação do terreno (sobe morros pequenos).
+      if (s.abilityActive && gravAlongHeading < 0) gravAlongHeading = 0;
 
       const fn = RIDER_MASS * GRAVITY * cosSlope;
 
@@ -422,6 +477,13 @@ export class PhysicsEngine {
         mu = isHover ? 0.016 : 0.062 / Math.max(0.7, this.equipment.stats.powderFloat);
       }
       if (this.runConfig.weather === 'nevasca') mu += 0.008;
+      // Equilíbrio Perfeito: curvas fechadas não custam velocidade na neve fofa.
+      if (abId === 'perfect-balance' && s.surface === 'powder') mu *= 0.45;
+      // Corte de Plasma: voa no gelo, afunda na neve fofa.
+      if (abId === 'plasma-cut') {
+        if (s.surface === 'ice') mu *= 0.4;
+        else if (s.surface === 'powder') mu *= 2.4;
+      }
       if (s.braking) {
         mu += 0.28 + Math.abs(input.steer) * 0.22;
       }
@@ -431,7 +493,14 @@ export class PhysicsEngine {
         this.equipment.stats.aeroDragFactor * (1 - (this.apparel.perk.aeroBonus ?? 0));
       const dragForce = 0.5 * 1.225 * 0.72 * areaTuck * aeroMod * horizSpeed * horizSpeed;
 
-      const topSpeedMs = (this.equipment.stats.topSpeed / 3.6) * (s.tucking ? 1.12 : 1.0);
+      let abilityTopMult = 1;
+      if (s.abilityActive && abId === 'afterburner') abilityTopMult = 1.5;
+      if (abId === 'plasma-cut') {
+        if (s.surface === 'ice') abilityTopMult = 1.35;
+        else if (s.surface === 'powder') abilityTopMult = 0.6;
+      }
+      const topSpeedMs =
+        (this.equipment.stats.topSpeed / 3.6) * (s.tucking ? 1.12 : 1.0) * abilityTopMult;
       const speedCapDrag =
         horizSpeed > topSpeedMs ? (horizSpeed - topSpeedMs) * 1.8 * RIDER_MASS : 0;
 
@@ -439,7 +508,9 @@ export class PhysicsEngine {
       // Extra skating / pole-push thrust on uphill climbs (gravAlongHeading < 0) so climbs never stall!
       const uphillAssist = gravAlongHeading < -0.15;
       const pushCap = uphillAssist ? 19.0 : 14.5;
-      const pushAccel = input.push && horizSpeed < pushCap ? (uphillAssist ? 10.6 : 6.6) : 0;
+      const pushAccel =
+        (input.push && horizSpeed < pushCap ? (uphillAssist ? 10.6 : 6.6) : 0) +
+        (s.abilityActive && abId === 'afterburner' ? 15 : 0);
 
       let forwardSpeed = s.vel.dot(tangentForward);
       const netAccel =
@@ -497,7 +568,7 @@ export class PhysicsEngine {
 
       // Spin control Q/E
       if (Math.abs(input.spin) > 0.05) {
-        const spinDelta = input.spin * 5.0 * this.equipment.stats.airSpinRate * clampedDt;
+        const spinDelta = input.spin * 5.0 * this.equipment.stats.airSpinRate * (abId === 'aerial-flip' ? 1.25 : 1) * clampedDt;
         s.airSpinAccumRad += Math.abs(spinDelta);
         s.airBodyYawOffset += spinDelta;
       } else if (Math.abs(input.steer) > 0.05) {
@@ -507,7 +578,7 @@ export class PhysicsEngine {
 
       // Flip control (W/Up = Frontflip +1 -> pitch forward/negative X; S/Down = Backflip -1 -> pitch back/positive X)
       if (Math.abs(input.flip) > 0.05) {
-        const flipDelta = -input.flip * 5.35 * this.equipment.stats.airSpinRate * clampedDt;
+        const flipDelta = -input.flip * 5.35 * this.equipment.stats.airSpinRate * (abId === 'aerial-flip' ? 1.25 : 1) * clampedDt;
         s.airFlipAccumRad += Math.abs(flipDelta);
         s.airBodyPitchOffset += flipDelta;
       } else {
@@ -580,7 +651,7 @@ export class PhysicsEngine {
     const wrappedPitch = Math.atan2(Math.sin(s.airBodyPitchOffset), Math.cos(s.airBodyPitchOffset));
     const misalignPitchDeg = Math.abs(THREE.MathUtils.radToDeg(wrappedPitch));
 
-    if (s.airtimeSec > 0.35 && (misalignYawDeg > 60 || misalignPitchDeg > 64)) {
+    if (s.airtimeSec > 0.35 && (misalignYawDeg > (this.abilityId === 'perfect-balance' ? 78 : 60) || misalignPitchDeg > (this.abilityId === 'perfect-balance' ? 80 : 64))) {
       const reason =
         misalignPitchDeg > 64
           ? `Pouso de cabeça no flip (${Math.round(misalignPitchDeg)}°) — Wipeout!`
@@ -622,7 +693,14 @@ export class PhysicsEngine {
         fullFlips * 360 +
         grabs.length * 220 +
         Math.round(s.airtimeSec * 90);
-      const bonus = 1 + (this.apparel.perk.trickScoreBonus ?? 0);
+      let bonus = 1 + (this.apparel.perk.trickScoreBonus ?? 0);
+      // Flip Aéreo (Snowskate): kickflips multiplicam o combo e dão impulso ao pousar.
+      if (this.abilityId === 'aerial-flip' && (fullFlips >= 1 || fullSpins >= 180)) {
+        const n = fullFlips + Math.floor(fullSpins / 180);
+        bonus *= 1 + 0.35 * n;
+        s.vel.x += -Math.sin(s.headingYaw) * 1.6 * Math.min(3, n);
+        s.vel.z += -Math.cos(s.headingYaw) * 1.6 * Math.min(3, n);
+      }
       const points = Math.round(basePts * bonus);
       const honor = Math.max(25, Math.round(points * 0.18));
 

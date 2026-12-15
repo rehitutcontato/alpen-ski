@@ -956,6 +956,7 @@ export class AlpenEngine {
       spin,
       flip,
       drift: Boolean(this.touchInput.drift || this.keys.has('KeyF') || gpDrift),
+      ability: Boolean(this.touchInput.ability || this.keys.has('KeyG')),
       grab,
     };
   }
@@ -1072,7 +1073,7 @@ export class AlpenEngine {
         });
 
         const isBoard =
-          this.equipment.category === 'snowboard' || this.equipment.category === 'hover';
+          ['snowboard', 'hover', 'jetboard', 'sawboard', 'snowskate'].includes(this.equipment.category);
         this.particles.update(rawDt, phys, isBoard, this.camera);
       }
     }

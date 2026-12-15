@@ -169,6 +169,7 @@ export interface InputState {
   spin: number; // -1 (E) to +1 (Q)
   flip: number; // -1 (Backflip) to +1 (Frontflip)
   drift: boolean; // Dedicated carve-skid drift assist
+  ability?: boolean; // G: habilidade ativa do equipamento (Afterburner, Zigue-Zague)
   grab: GrabType; // 1/2/3
 }
 

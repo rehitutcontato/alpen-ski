@@ -418,7 +418,7 @@ export class CameraAndPOVRig {
     this.leftPoleHolder.visible = showPoles;
     this.rightPoleHolder.visible = showPoles;
 
-    const isBoard = equipment.category === 'snowboard' || equipment.category === 'hover';
+    const isBoard = ['snowboard', 'hover', 'jetboard', 'sawboard', 'snowskate'].includes(equipment.category);
     if (isBoard) {
       this.leftHip.position.set(-0.04, 0.86, -0.22);
       this.rightHip.position.set(0.04, 0.86, 0.22);

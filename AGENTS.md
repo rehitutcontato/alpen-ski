@@ -19,9 +19,9 @@ Este arquivo orienta qualquer agente ou desenvolvedor que atue no monorepo **ALP
 
 ## 2. Contrato Arquitetural Obrigatório
 
-1. **Persistência Win-Win Exclusivamente em `sessionStorage`:**
-   - Pontos de Honra **nunca são descontados** ao desbloquear equipamentos ou trajes, nem ao sofrer *wipeouts*.
-   - Não introduzir `localStorage` ou banco remoto obrigatório que quebre a filosofia *"Saiu, Perdeu"* nem login obrigatório no modo Online.
+1. **Persistência Win-Win Local no Dispositivo (`IndexedDB` + cache local):**
+   - Dados do jogador, equipamentos, trajes, honra e histórico de descidas são salvos localmente no dispositivo via banco `alpen_player_db` (IndexedDB) com espelho síncrono `alpen_player_v1` (`localStorage`), mantendo migração automática de sessões legadas (`alpen_session_v1`).
+   - Pontos de Honra **nunca são descontados** ao desbloquear equipamentos ou trajes, nem ao sofrer *wipeouts*. Sem login nem banco remoto obrigatório no modo Online.
 2. **Assets Binários Reais:**
    - **Áudios (`game-web/public/audio/`):** `carve-fast.mp3`, `spray-brake.mp3`, `snow-glide-slow.mp3`, `slope-crowd.mp3`, `lift-ambience.mp3`.
    - **Modelos 3D (`game-web/public/models/`):** `ski-carve.glb`, `snowboard.glb`, `splitboard.glb`, `hoverboard.glb`, `twin-jet.glb`, `snowskate.glb`, `monoski.glb`, `jump-skis.glb`, `saw-board.glb`, `ice-skates.glb`, `roller-jet.glb`, `ski-pole.glb`, `alpine-pine.glb`, `slalom-gate.glb`, `training-cone.glb`, `alpine-bear.glb`, `chairlift-tower.glb`.
@@ -51,6 +51,7 @@ Este arquivo orienta qualquer agente ou desenvolvedor que atue no monorepo **ALP
 | **Atualização iOS (Tela Cheia & Jogabilidade)** | Manifestos PWA + `apple-touch-icon` (`180×180`), `apple-mobile-web-app-*`, utilitário `iosPlatform.ts` (Safari, Chrome `CriOS`, Google App `GSA`, iPadOS `webkitRequestFullscreen`, standalone), modal guia iOS (`z-index` acima do guard + HUD compacta + auto-resume), `--app-height` + `ResizeObserver` + `orientationchange`, inputs `16px`, guard de toque/pinça/Wake Lock, `AudioEngine` `interrupted` + `audioSession`, proteções WebKit/Jetsam (`alto` no iPhone, MSAA `<= 2`, `UnsignedIntType` depth, `webglcontextlost`) e FOV em retrato validados 27/27 em WebKit + Chromium em [auditoria-ios-tela-cheia.md](context/auditoria-ios-tela-cheia.md) | **Concluído** |
 | **Sound Deck Multi-Estilo (Full-Track)** | Diagnóstico do limite de prévia de 30s no Spotify Embed e reconstrução com `useYouTubePlayer.ts` + espelho de 86 faixas completas em `spotifyCatalog.ts` (`Deep House` Kerri Chandler Radio, `House`, `Funk`, `Hoodtrap`), fila `Prev`/`Next`/`Shuffle`/Tracklist, controle de volume `audio.music`, proteção Referer anti-Error 153 (`index.html`, `vercel.json`, `serve-dist.mjs`, `desktop/main.cjs`), links YouTube + Spotify e QA Chromium + WebKit em [auditoria-spotify.md](context/auditoria-spotify.md) | **Concluído** |
 | **Arsenal 3D & ALPEN Originals** | 10 equipamentos originais (curva Win-Win até `100.000` HP no Twin-Jet), 7 novos `.glb` Forma + topsheets PBR dedicados, 10 habilidades na física/HUD/touch (tecla `G` e botão touch acima do Carve Pad), visualizadores 3D interativos 360° (`GearViewer3D.tsx` + `ApparelViewer3D.tsx` para roupas de Alta Costura) e QA Playwright Desktop (`1440×900`) + Mobile Landscape (`844×390`) aprovados com 0 erros e 0 sobreposições | **Concluído** |
+| **Banco Local no Dispositivo (`IndexedDB`)** | Persistência durável de perfil, honra, equipamentos/trajes desbloqueados e últimas 50 descidas em `playerDb.ts` (`alpen_player_db`) com espelho síncrono `alpen_player_v1`, hidratação em background, reset com confirmação em 2 cliques e QA Playwright (reinício completo + restauração via IndexedDB) | **Concluído** |
 
 ---
 

@@ -564,8 +564,8 @@ export const HONOR_PILLARS = [
     detail: 'Os trajes alteram sua silhueta em primeira pessoa e melhoram aerodinâmica e visão.',
   },
   {
-    title: 'Sessão sem burocracia',
-    detail: 'Estado salvo em sessionStorage para partidas diretas sem cadastro nem senhas.',
+    title: 'Progresso salvo no dispositivo',
+    detail: 'Honra, pranchas e trajes salvos em banco local (IndexedDB) sem cadastro nem senhas.',
   },
 ] as const;
 

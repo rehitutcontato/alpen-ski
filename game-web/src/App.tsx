@@ -21,7 +21,9 @@ import { useYouTubePlayer } from './hooks/useYouTubePlayer';
 import {
   applyHonorAward,
   clearSession,
+  hydrateSessionFromDb,
   loadSession,
+  recordRunInDb,
   saveSession,
 } from './state/sessionStore';
 import {
@@ -151,8 +153,21 @@ export const App: React.FC = () => {
   const audioEngineRef = useRef<AudioEngine | null>(null);
   const wakeLockRef = useRef<WakeLockController | null>(null);
   const pausedByIosGuideRef = useRef(false);
+  const userMutatedRef = useRef(false);
   const sessionRef = useRef(session);
   sessionRef.current = session;
+
+  useEffect(() => {
+    let cancelled = false;
+    void hydrateSessionFromDb().then((hydrated) => {
+      if (cancelled || !hydrated || userMutatedRef.current) return;
+      setSession(hydrated);
+      audioEngineRef.current?.applySettings(hydrated.audio);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     const mq = window.matchMedia('(pointer: coarse)');
@@ -236,6 +251,7 @@ export const App: React.FC = () => {
   }, []);
 
   const updateAndSave = useCallback((updater: (prev: SessionState) => SessionState) => {
+    userMutatedRef.current = true;
     setSession((prev) => {
       const next = updater(prev);
       saveSession(next);
@@ -312,6 +328,7 @@ export const App: React.FC = () => {
   };
 
   const handleResetSession = () => {
+    userMutatedRef.current = true;
     engineRef.current?.dispose();
     engineRef.current = null;
     pausedByIosGuideRef.current = false;
@@ -494,6 +511,7 @@ export const App: React.FC = () => {
               ? { id: activeRun.missionId, timeSec: res.elapsedSec }
               : undefined;
 
+          userMutatedRef.current = true;
           const { next, newlyUnlocked: unlockedNames } = applyHonorAward(
             s,
             res.honorEarned,
@@ -501,6 +519,17 @@ export const App: React.FC = () => {
             lbEntry
           );
           setSession(next);
+          void recordRunInDb({
+            timestamp: Date.now(),
+            mode: activeRun.mode,
+            sector: activeRun.startSector ?? 'resort',
+            equipmentId: s.equippedEquipmentId,
+            apparelId: s.equippedApparelId,
+            score: res.score,
+            honorEarned: res.honorEarned,
+            elapsedSec: res.elapsedSec,
+            crashed: res.crashed,
+          });
           if (unlockedNames.length > 0) {
             setNewlyUnlocked(unlockedNames);
           }

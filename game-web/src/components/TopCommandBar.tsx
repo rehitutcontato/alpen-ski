@@ -84,7 +84,7 @@ export const TopCommandBar: React.FC<TopCommandBarProps> = ({
 
         <div
           className="top-stat-chip tabular"
-          title="Honra Win-Win: acumulada na sessão e nunca descontada"
+          title="Honra Win-Win: salva no dispositivo e nunca descontada"
         >
           <Award size={14} color="var(--accent-ice)" aria-hidden="true" />
           <strong>{session.honorPoints.toLocaleString('pt-BR')}</strong>

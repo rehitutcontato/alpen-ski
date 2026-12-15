@@ -18,7 +18,7 @@
 - **Armory Win-Win:** 12 equipamentos reais e experimentais (*Atomic*, *Stöckli*, *Zai*, *Burton*, *Jones* e *Hover-Skis ALPEN/Parvus*) + 5 trajes de luxo (*Montec*, *Arc'teryx*, *Bogner*, *Moncler*). **Pontos de Honra nunca são descontados.**
 - **Áudio Real & Spotify House:** 5 gravações MP3 moduladas via Web Audio API pela velocidade e borda + player acoplável *Spotify Embed iFrame API* (com OAuth PKCE opcional).
 - **Mobile Landscape:** Convite de rotação para paisagem, `screen.orientation.lock('landscape')` e controles ergonômicos bilaterais de polegar.
-- **Persistência Efêmera ("Saiu, Perdeu"):** Dados mantidos exclusivamente em `sessionStorage` com botão **"Resetar Sessão"**.
+- **Persistência Local no Dispositivo (`IndexedDB`):** Dados, pranchas, trajes, honra e histórico das últimas 50 descidas salvos localmente via `alpen_player_db` (IndexedDB + cache síncrono local, sem login), com botão **"Apagar progresso"** protegido por confirmação em 2 cliques.
 
 ---
 

@@ -26,6 +26,19 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onResetSession,
 }) => {
   const hw = React.useMemo(() => detectHardwareProfile(), []);
+  const [confirmReset, setConfirmReset] = React.useState(false);
+
+  React.useEffect(() => {
+    if (!open) {
+      setConfirmReset(false);
+    }
+  }, [open]);
+
+  React.useEffect(() => {
+    if (!confirmReset) return;
+    const timer = window.setTimeout(() => setConfirmReset(false), 4500);
+    return () => window.clearTimeout(timer);
+  }, [confirmReset]);
 
   if (!open) return null;
 
@@ -255,15 +268,22 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
         <div className="modal-footer">
           <div style={{ fontSize: '0.78rem', color: 'var(--ink-muted)' }}>
-            Sessão temporária sem login (saiu, perdeu).
+            Progresso salvo no dispositivo (IndexedDB · sem login).
           </div>
           <button
             type="button"
             className="alpen-btn alpen-btn-danger"
-            onClick={onResetSession}
+            onClick={() => {
+              if (!confirmReset) {
+                setConfirmReset(true);
+                return;
+              }
+              setConfirmReset(false);
+              onResetSession();
+            }}
           >
             <RotateCcw size={14} aria-hidden="true" />
-            <span>Resetar sessão</span>
+            <span>{confirmReset ? 'Confirmar exclusão?' : 'Apagar progresso'}</span>
           </button>
         </div>
       </div>
